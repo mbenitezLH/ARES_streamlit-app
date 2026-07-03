@@ -1,93 +1,167 @@
-# ARES - AI Intern Challenge
+# ARES: Automated Reconciliation and Evidence for STIGs
 
+**LM AI Intern Challenge 2026 Submission**
 
+## Overview
+
+ARES is an AI-powered meta-validation system that reconciles STIG compliance scan outputs from multiple tools by autonomously connecting to target systems via SSH and running validation commands to determine ground truth.
+
+**Key Innovation**: No other AI STIG tool performs autonomous CLI validation.
+
+**Problem Solved**: When 2+ STIG scanners disagree, manual validation takes 3-4 hours per system. ARES automates this using AI agents that read STIG requirements, extract validation commands, execute them remotely, and interpret results - reducing validation time by 80-90%.
 
 ## Getting started
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+To make it easy for you to get started with ARES, follow the installation and usage instructions below.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Prerequisites
+- Python 3.10+
+- SSH access to target system (rhel8-stig-lab: 10.0.2.15)
+- Genesis Platform account
+- RHEL 8 STIG XML uploaded to Genesis RAG
 
-## Add your files
+### Installation
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+```bash
+# Clone repository
+git clone https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git
+cd ares-ai-intern-challenge
 
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run tests
+pytest
 ```
-cd existing_repo
-git remote add origin https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git
-git branch -M main
-git push -uf origin main
+
+### Usage
+
+```bash
+# Start MCP server (terminal 1)
+python -m mcp_server.server
+
+# Start Streamlit UI (terminal 2)
+streamlit run ui/streamlit_app.py
+
+# Upload scan files via UI:
+# - tool1-scan.cklb or .ckl or .csv (e.g., PreSTIGe output)
+# - tool2-scan.cklb or .ckl or .csv (e.g., evaluate-STIG output)
+
+# Workflow runs automatically, results displayed in UI
 ```
 
-## Integrate with your tools
+## Architecture
 
-* [Set up project integrations](https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge/-/settings/integrations)
+See `docs/architecture.md` for detailed system design.
 
-## Collaborate with your team
+**Components**:
+- **6 Genesis AI agents**: Parser, Comparison, Determination, Gap Coverage, Spot Check (optional), Reporting
+- **MCP Server**: Parses CKL/CKLB/CSV scan outputs to normalized schema (format-based, tool-agnostic)
+- **CLI Executor**: Fabric SSH client for autonomous command execution
+- **Streamlit UI**: Workflow orchestration and human review interface
+- **Genesis RAG**: RHEL 8 STIG XML semantic search
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+**Demo Target**: RHEL8-STIG-Lab VM (VirtualBox on Roman's computer)
+- IP: 10.0.2.15
+- User: rdidomizio
+- STIG: RHEL 8 (366 rules)
+- Test Data: 72 known disagreements, 46 gaps
 
-## Test and Deploy
+**Workflow**:
+1. Upload scan files from any STIG tool (CKL/CKLB/CSV format)
+2. Parser Agent normalizes both to common schema
+3. Comparison Agent categorizes: agreements, disagreements, gaps
+4. Determination Agent resolves disagreements via CLI validation
+5. Gap Coverage Agent fills Not_Reviewed items via CLI validation
+6. Reporting Agent generates reconciled CKL + CSV + review queue
+7. Human reviews flagged low-confidence findings
+8. Export final CKL for STIG Viewer
 
-Use the built-in continuous integration in GitLab.
+## Team
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+- **Roman Di Domizio** - MCP Server, Genesis Integration, Architecture
+- **Matthew** - Genesis Agents (Parser, Comparison, Determination)
+- **Miguel** - CLI Executor, Streamlit UI, Testing
 
-***
+## Timeline
 
-# Editing this README
+**Start**: July 2, 2026 (EOD)  
+**Due**: July 16, 2026 (EOD)  
+**Total**: 14 calendar days (10 working days)
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+**Milestones**:
+- Day 1-3: MCP Server + CLI Executor + Parser Agent (critical path)
+- Day 4-6: Comparison + Determination agents (core workflow)
+- Day 7-8: Gap Coverage + Reporting agents (full workflow)
+- Day 9-10: Streamlit UI + Integration Testing + Demo Video
 
-## Suggestions for a good README
+See `ARES-PROJECT-CONTEXT.md` (3,285 lines) and `team-design-doc.md` (1,059 lines) for complete timeline and specifications.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Development
 
-## Name
-Choose a self-explaining name for your project.
+**Priority-Ordered Tasks**:
+1. MCP Server (Priority 1) - CRITICAL PATH
+2. CLI Executor (Priority 2A) - CRITICAL PATH
+3. Parser Agent (Priority 2B) - Depends on MCP Server
+4. Comparison Agent (Priority 3)
+5. Determination Agent (Priority 4) - Most complex
+6. Genesis Integration Client (Priority 5)
+7. Gap Coverage Agent (Priority 6)
+8. Reporting Agent (Priority 8)
+9. Streamlit UI (Priority 9)
+10. Integration Testing (Priority 10)
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+**Testing**:
+```bash
+# Run all tests
+pytest
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+# Run with coverage
+pytest --cov=mcp_server --cov=cli_executor --cov-report=html
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+# Run specific component
+pytest tests/test_ckl_parser.py -v
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+## Competition
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+**LM AI Intern Challenge 2026**  
+**Category**: AI/ML Innovation  
+**Submission Requirements**:
+- Genesis agents (6 agents created in Genesis Platform)
+- Python execution framework (this repository)
+- Demo video (5-7 minutes)
+- Technical documentation (ARES-PROJECT-CONTEXT.md)
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+**Key Differentiators**:
+- Only solution with autonomous CLI validation
+- Tool-agnostic (works with any STIG scanner)
+- Security-first (audit logging, human oversight)
+- Evidence-based (stores command outputs for review)
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+## Documentation
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+- `ARES-PROJECT-CONTEXT.md` (3,285 lines) - Complete implementation guide
+- `team-design-doc.md` (1,059 lines) - Team design document
+- `docs/architecture.md` - System architecture diagrams
+- `docs/agent_prompts.md` - Genesis agent system prompts
+- `docs/deployment.md` - Deployment guide
+- `genesis_agents/*.txt` - Individual agent prompt templates
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+## Security
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+**Read-Only Operations**: CLI Executor only runs read-only commands (grep, cat, ls, systemctl status, etc.)
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+**Audit Logging**: Every command execution logged to append-only JSON log with timestamp, system, rule, command, output, exit code.
+
+**Human Oversight**: Low-confidence findings flagged for manual review before final CKL export.
+
+**Command Validation**: Optional blacklist for dangerous commands (rm, dd, mkfs, etc.)
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Internal Lockheed Martin Use Only
