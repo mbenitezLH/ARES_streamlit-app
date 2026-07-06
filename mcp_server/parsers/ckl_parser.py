@@ -1,12 +1,17 @@
 """
-Parser for CKL and CKLB files (XML format).
+Parser for CKL files (Checklist XML format).
 
-Works with output from any STIG tool:
+IMPORTANT: This parser handles CKL files which use XML structure.
+CKLB files (introduced in STIG Viewer 3+) use JSON format and require a separate parser.
+
+Works with CKL (XML) output from any STIG tool:
 - PreSTIGe
 - evaluate-STIG
 - SCC (SCAP Compliance Checker)
-- STIG Viewer
-All use the same XML structure.
+- STIG Viewer (versions 1-2)
+- Any tool that exports standard CKL XML format
+
+All use the same XML structure with <CHECKLIST>, <VULN>, and <STIG_DATA> elements.
 """
 
 import xml.etree.ElementTree as ET
@@ -16,10 +21,13 @@ from ..schemas.finding_schema import Finding
 
 
 class CKLParser(BaseParser):
-    """Parse PreSTIGe CKLB or CKL XML files."""
+    """Parse CKL (Checklist XML) files from any STIG tool."""
     
     def parse(self, filepath: str) -> List[Finding]:
-        """Parse CKL/CKLB file to normalized findings."""
+        """Parse CKL (XML) file to normalized findings.
+        
+        Note: CKLB (JSON) files are not supported by this parser.
+        """
         path = self._validate_file_exists(filepath)
         
         try:

@@ -1,0 +1,35 @@
+{
+  "name": "ARES - AI Intern Challenge/ares-stig-parser",
+  "description": "Parse STIG scan outputs (CKL/CSV) from any tool to normalized Finding schema",
+  "status": "active",
+  "repository": {
+    "url": "https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge",
+    "source": "gitlab"
+  },
+  "version": "1.0.0",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org/",
+      "identifier": "git+https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git@feature/roman-mcp#subdirectory=mcp_server",
+      "version": "1.0.0",
+      "runtimeHint": "python",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": []
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "tool": "python-publisher",
+      "version": "1.0.0",
+      "build_info": {
+        "python_version": "3.13.8",
+        "timestamp": "2026-07-06T22:00:00Z",
+        "build_id": "ares-stig-parser-001"
+      }
+    }
+  }
+}

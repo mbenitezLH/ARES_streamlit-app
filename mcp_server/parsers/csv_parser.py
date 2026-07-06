@@ -19,11 +19,12 @@ class CSVParser(BaseParser):
     """Parse evaluate-STIG CSV files."""
     
     # Common column name variations
-    RULE_ID_COLS = ["Rule ID", "Vuln ID", "STIG ID", "Vuln_Num"]
+    RULE_ID_COLS = ["Rule ID", "Vuln ID", "STIG ID", "Vuln_Num", "Group ID"]
     SEVERITY_COLS = ["Severity", "Cat", "Category"]
     STATUS_COLS = ["Status", "Result", "Finding Status"]
     TITLE_COLS = ["Title", "Rule Title", "Description"]
-    DETAILS_COLS = ["Finding Details", "Details", "Comments", "Evidence"]
+    DETAILS_COLS = ["Finding Details", "Details", "Evidence"]
+    COMMENTS_COLS = ["Comments", "Comment"]
     
     def parse(self, filepath: str) -> List[Finding]:
         """Parse CSV file to normalized findings."""
@@ -31,7 +32,16 @@ class CSVParser(BaseParser):
         
         try:
             with open(path, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
+                # Skip classification banner lines (lines starting with ~)
+                lines = []
+                for line in f:
+                    if not line.strip().startswith('~'):
+                        lines.append(line)
+                
+                # Parse CSV from remaining lines
+                import io
+                csv_text = ''.join(lines)
+                reader = csv.DictReader(io.StringIO(csv_text))
                 
                 # Detect column names
                 col_map = self._detect_columns(reader.fieldnames)
@@ -64,12 +74,14 @@ class CSVParser(BaseParser):
                 col_map["title"] = field_clean
             elif field_clean in self.DETAILS_COLS:
                 col_map["details"] = field_clean
+            elif field_clean in self.COMMENTS_COLS:
+                col_map["comments"] = field_clean
         
         # Validate required columns exist
         if "rule_id" not in col_map:
-            raise ValueError("CSV missing required Rule ID column")
+            raise ValueError(f"CSV missing required Rule ID column. Available columns: {fieldnames}")
         if "status" not in col_map:
-            raise ValueError("CSV missing required Status column")
+            raise ValueError(f"CSV missing required Status column. Available columns: {fieldnames}")
         
         return col_map
     
@@ -88,6 +100,12 @@ class CSVParser(BaseParser):
         status = self._normalize_status(status_raw)
         
         finding_details = row.get(col_map.get("details", ""), None)
+        if finding_details:
+            finding_details = finding_details.strip() or None
+        
+        comments = row.get(col_map.get("comments", ""), None)
+        if comments:
+            comments = comments.strip() or None
         
         return Finding(
             rule_id=rule_id,
@@ -95,8 +113,8 @@ class CSVParser(BaseParser):
             title=title,
             status=status,
             finding_details=finding_details,
-            comments=None,
-            tool_source="evaluate-STIG",
+            comments=comments,
+            tool_source="CSV",
             raw_data={
                 "original_severity": severity_raw,
                 "original_status": status_raw,

@@ -2,10 +2,12 @@
 MCP Server for ARES STIG scan output parsing.
 
 Exposes two format-based tools to Genesis agents:
-1. parse_ckl(filepath: str) -> dict  # Handles CKL/CKLB XML from any STIG tool
-2. parse_csv(filepath: str) -> dict  # Handles CSV from any STIG tool
+1. parse_ckl(filepath: str) -> dict  # Handles CKL (Checklist XML) from any STIG tool
+2. parse_csv(filepath: str) -> dict  # Handles CSV from any STIG tool (with classification banners)
 
 Both tools return List[Finding] in normalized schema.
+
+Note: CKLB files (Checklist JSON format) require separate parser - future enhancement.
 """
 
 from mcp.server import Server
@@ -28,13 +30,13 @@ async def list_tools() -> list[types.Tool]:
     return [
         types.Tool(
             name="parse_ckl",
-            description="Parse CKL or CKLB file (from any STIG tool) to normalized Finding schema",
+            description="Parse CKL (Checklist XML) file from any STIG tool to normalized Finding schema. Note: CKLB (JSON format) requires separate parser.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "filepath": {
                         "type": "string",
-                        "description": "Absolute path to CKLB or CKL file"
+                        "description": "Absolute path to CKL (XML) file"
                     }
                 },
                 "required": ["filepath"]

@@ -14,14 +14,44 @@ def test_data_dir():
 
 @pytest.fixture
 def sample_ckl_file(test_data_dir):
-    """Path to sample CKL file."""
-    return test_data_dir / "sample-tool1.cklb"
+    """Path to sample CKL (XML) file for testing."""
+    return test_data_dir / "sample-tool1.ckl"
 
 
 @pytest.fixture
 def sample_csv_file(test_data_dir):
     """Path to sample CSV file."""
     return test_data_dir / "sample-tool2.csv"
+
+
+@pytest.fixture
+def real_data_dir():
+    """Path to real RHEL 8 scan files."""
+    return Path(__file__).parent.parent / "data" / "input"
+
+
+@pytest.fixture
+def prestige_ckl_file(real_data_dir):
+    """Path to real PreSTIGe CKL file."""
+    return real_data_dir / "rhel8-prestige-auto.ckl"
+
+
+@pytest.fixture
+def prestige_csv_file(real_data_dir):
+    """Path to real PreSTIGe CSV file."""
+    return real_data_dir / "rhel8-prestige-auto.csv"
+
+
+@pytest.fixture
+def evaluatestig_ckl_file(real_data_dir):
+    """Path to real evaluate-STIG CKL file."""
+    return real_data_dir / "rhel8-evaluatestig-remote-ansible.ckl"
+
+
+@pytest.fixture
+def evaluatestig_csv_file(real_data_dir):
+    """Path to real evaluate-STIG CSV file."""
+    return real_data_dir / "rhel8-evaluatestig-remote-ansible.csv"
 
 
 @pytest.fixture
