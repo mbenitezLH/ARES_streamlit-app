@@ -111,7 +111,7 @@ async def async_main():
             write_stream,
             InitializationOptions(
                 server_name="ares-mcp-server",
-                server_version="1.0.1"
+                server_version="1.0.2"
             )
         )
 

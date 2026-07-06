@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ares-mcp-server"
-version = "1.0.1"
+version = "1.0.2"
 description = "MCP server for parsing STIG scan outputs (CKL, CKLB, CSV) to normalized schema"
 authors = [
     {name = "Roman Di Domizio", email = "roman.di.domizio@lmco.com"},

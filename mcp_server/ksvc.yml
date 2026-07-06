@@ -1,0 +1,22 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ares-stig-parser
+  namespace: REPLACE_WITH_YOUR_NAMESPACE
+  labels:
+    app: ares-stig-parser
+    factory.ai/resource-type: mcp
+    factory.ai/api-env: prod
+  annotations:
+    factory.ai/mcp-path: /mcp
+    factory.ai/organization: "ARES - AI Intern Challenge"
+spec:
+  template:
+    spec:
+      imagePullSecrets:
+        - name: REPLACE_WITH_IMAGE_PULL_SECRET
+      containers:
+        - name: ares-stig-parser
+          image: REPLACE_WITH_IMAGE_URL
+          ports:
+            - containerPort: 8000
