@@ -12,11 +12,9 @@
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org/",
-      "identifier": "git+https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git@feature/roman-mcp#subdirectory=mcp_server",
+      "identifier": "git+https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git@feature/roman-mcp#subdirectory=mcp_server&egg=ares-mcp-server",
       "version": "1.0.1",
       "runtimeHint": "python",
-      "command": "python",
-      "args": ["-m", "mcp_server"],
       "transport": {
         "type": "stdio"
       },

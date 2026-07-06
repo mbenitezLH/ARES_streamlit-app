@@ -103,19 +103,24 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
         )]
 
 
-async def main():
-    """Run MCP server."""
+async def async_main():
+    """Run MCP server (async)."""
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
             read_stream,
             write_stream,
             InitializationOptions(
                 server_name="ares-mcp-server",
-                server_version="1.0.0"
+                server_version="1.0.1"
             )
         )
 
 
-if __name__ == "__main__":
+def main():
+    """Entry point for MCP server (sync wrapper)."""
     import asyncio
-    asyncio.run(main())
+    asyncio.run(async_main())
+
+
+if __name__ == "__main__":
+    main()
