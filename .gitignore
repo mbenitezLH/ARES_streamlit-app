@@ -44,8 +44,8 @@ htmlcov/
 .hypothesis/
 
 # Data (don't commit scan files or logs)
-data/input/*
-!data/input/.gitkeep
+# data/input/*  # Commented out - team needs to see test files
+# !data/input/.gitkeep
 data/output/*
 !data/output/.gitkeep
 data/logs/*
