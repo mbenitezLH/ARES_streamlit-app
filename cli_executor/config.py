@@ -33,16 +33,15 @@ class SSHConfig:
             ARES_SSH_TIMEOUT: Connection timeout in seconds
         """
         # TODO: Implement environment variable loading
-        # return cls(
-        #     host=os.getenv("ARES_SSH_HOST", "10.0.2.15"),
-        #     port=int(os.getenv("ARES_SSH_PORT", "22")),
-        #     user=os.getenv("ARES_SSH_USER", "rdidomizio"),
-        #     password=os.getenv("ARES_SSH_PASSWORD"),
-        #     key_path=os.getenv("ARES_SSH_KEY_PATH"),
-        #     timeout=int(os.getenv("ARES_SSH_TIMEOUT", "30"))
-        # )
+        return cls(
+            host=os.getenv("ARES_SSH_HOST", "10.0.2.15"),
+            port=int(os.getenv("ARES_SSH_PORT", "22")),
+            user=os.getenv("ARES_SSH_USER", "rdidomizio"),
+            password=os.getenv("ARES_SSH_PASSWORD"),
+            key_path=os.getenv("ARES_SSH_KEY_PATH"),
+            timeout=int(os.getenv("ARES_SSH_TIMEOUT", "30"))
+        )
         
-        return cls()  # Placeholder with defaults
     
     def validate(self) -> bool:
         """Validate configuration."""
@@ -50,4 +49,22 @@ class SSHConfig:
         # - Check that either password or key_path is provided
         # - Verify key_path exists if provided
         # - Validate host format
-        return True  # Placeholder
+
+
+        # Either password or key_path must be provided
+        if not self.password and not self.key_path:
+            raise ValueError("SSHConfig: either password or key_path must be set")
+
+        # If key_path is provided, verify it exists
+        if self.key_path is not None and self.key_path != "":
+            key_file = Path(self.key_path).expanduser()
+            if not key_file.exists():
+                raise ValueError(f"SSHConfig: key file not found at {key_file}")
+
+        # Basic host check
+        if not isinstance(self.host, str) or not self.host:
+            raise ValueError("SSHConfig: host must be a non-empty string")
+
+        # You can add more checks later (host format, port range, etc.)
+        return True
+            
