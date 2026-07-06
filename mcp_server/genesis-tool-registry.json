@@ -6,15 +6,17 @@
     "url": "https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge",
     "source": "gitlab"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org/",
       "identifier": "git+https://gitlab.us.lmco.com/e485025/ares-ai-intern-challenge.git@feature/roman-mcp#subdirectory=mcp_server",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "runtimeHint": "python",
+      "command": "python",
+      "args": ["-m", "mcp_server"],
       "transport": {
         "type": "stdio"
       },
