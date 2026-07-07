@@ -32,23 +32,31 @@ class SSHConfig:
             ARES_SSH_KEY_PATH: Path to SSH private key
             ARES_SSH_TIMEOUT: Connection timeout in seconds
         """
-        # TODO: Implement environment variable loading
+        try:
+            port = int(os.getenv("ARES_SSH_PORT", "22"))
+        except ValueError:
+            raise ValueError(
+                f"ARES_SSH_PORT must be an integer, got: {os.getenv('ARES_SSH_PORT')!r}"
+            )
+
+        try:
+            timeout = int(os.getenv("ARES_SSH_TIMEOUT", "30"))
+        except ValueError:
+            raise ValueError(
+                f"ARES_SSH_TIMEOUT must be an integer, got: {os.getenv('ARES_SSH_TIMEOUT')!r}"
+            )
+
         return cls(
             host=os.getenv("ARES_SSH_HOST", "10.0.2.15"),
-            port=int(os.getenv("ARES_SSH_PORT", "22")),
+            port=port,
             user=os.getenv("ARES_SSH_USER", "rdidomizio"),
             password=os.getenv("ARES_SSH_PASSWORD"),
             key_path=os.getenv("ARES_SSH_KEY_PATH"),
-            timeout=int(os.getenv("ARES_SSH_TIMEOUT", "30"))
+            timeout=timeout,
         )
-        
-    
+
     def validate(self) -> bool:
         """Validate configuration."""
-        # TODO: Add validation logic
-        # - Check that either password or key_path is provided
-        # - Verify key_path exists if provided
-        # - Validate host format
 
 
         # Either password or key_path must be provided

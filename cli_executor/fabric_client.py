@@ -4,11 +4,16 @@ Fabric SSH client wrapper for ARES.
 Connects to rhel8-stig-lab and executes read-only commands.
 """
 
+from __future__ import annotations
+
 import time
-from fabric import Connection
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 import logging
+
+from fabric import Connection
+
 from .audit_logger import AuditLogger
+from .config import SSHConfig
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +48,7 @@ class FabricClient:
         logger.info(f"FabricClient initialized for {user}@{host}:{port}")
 
     @classmethod
-    def from_config(cls, config) -> "FabricClient":
+    def from_config(cls, config: SSHConfig) -> FabricClient:
         """Create FabricClient from an SSHConfig instance."""
         return cls(
             host=config.host,
@@ -64,7 +69,7 @@ class FabricClient:
             raise
 
     def execute_command(self, command: str, use_sudo: bool = False,
-                        rule_id: Optional[str] = None) -> Dict:
+                        rule_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Execute command on target system.
 

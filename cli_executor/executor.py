@@ -5,7 +5,7 @@ Higher-level wrapper around FabricClient with retry logic and validation.
 """
 
 import time
-from typing import Dict
+from typing import Any, Dict
 import logging
 from .fabric_client import FabricClient
 from security.command_validator import CommandValidator
@@ -22,7 +22,7 @@ class CommandExecutor:
 
     def execute_validation_command(self, command: str, rule_id: str,
                                    use_sudo: bool = False,
-                                   max_retries: int = 3) -> Dict:
+                                   max_retries: int = 3) -> Dict[str, Any]:
         """
         Execute a STIG validation command with safety checks and retry logic.
 
