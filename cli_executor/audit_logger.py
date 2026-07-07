@@ -7,8 +7,8 @@ Logs every command execution to append-only JSON log.
 import json
 import logging
 from pathlib import Path
-from datetime import datetime
-from typing import Dict, Optional
+from datetime import datetime, timezone
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class AuditLogger:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         
         # Create new log file for this run
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         self.log_file = self.log_dir / f"audit_{timestamp}.jsonl"
     
     def log_command(self, 
@@ -47,7 +47,7 @@ class AuditLogger:
         All parameters are recorded for security/compliance.
         """
         entry = {
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
             "target_system": target_system,
             "target_ip": target_ip,
             "rule_id": rule_id,
