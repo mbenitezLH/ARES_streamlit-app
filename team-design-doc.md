@@ -66,13 +66,15 @@ Not another scanner - it's a **meta-validator** that sits above all scanners.
 
 ### How It Works (High-Level)
 1. **Ingest** outputs from multiple STIG tools (CSV, CKL, XML formats)
-2. **Gap Coverage Agent** - First, fill all "Not Reviewed" gaps (checks no tool automated)
-3. **Comparison Agent** - Compare ALL outputs: tool findings + newly-reviewed items from Gap Agent
-4. **Determination Agent** - For ALL disagreements (regardless of severity), SSH to RHEL8-STIG-Lab and run validation commands to determine ground truth
-5. **Spot Check Agent** (**OPTIONAL**) - Triple-check CAT I or unclear findings before human review (least important, consider skipping if time is tight)
-6. **Report** reconciled findings with evidence and confidence scores
-7. **Manual Review Queue** - Flag any findings where confidence < 100% for human review
-8. **Draft** POA&M comments for Open findings (stretch goal)
+2. **Parser Agent** (Genesis) - Normalize both tool outputs to common Finding schema via MCP server
+3. **Gap Identifier** (Python script) - Deterministic logic identifies findings reviewed by only one tool
+4. **Gap Coverage Agent** (Genesis) - Validate identified gaps via CLI validation (fills gaps with actual verdicts)
+5. **Comparison Agent** (Genesis) - Compare ALL outputs: Tool 1 + Tool 2 + Gap Coverage results → categorize agreements, disagreements
+6. **Determination Agent** (Genesis) - For ALL disagreements (regardless of severity), SSH to RHEL8-STIG-Lab and run validation commands to determine ground truth
+7. **Spot Check Agent** (**OPTIONAL**) (Genesis) - Triple-check CAT I or unclear findings before human review (least important, consider skipping if time is tight)
+8. **Reporting Agent** (Genesis) - Generate reconciled findings with evidence and confidence scores
+9. **Manual Review Queue** (Streamlit UI) - Flag any findings where confidence < 100% for human review
+10. **Draft** POA&M comments for Open findings (stretch goal)
 
 **Key Logic**: If all tools + agent agree on a CAT I finding, no manual review needed. If ANY disagreement or uncertainty exists (especially CAT I), flag for human validation.
 
@@ -149,12 +151,17 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 
 ### Agent Specifications
 
-#### 1. Parser Agent (Genesis - Priority 2B)
-**Purpose**: Read scan outputs via MCP, normalize to common format
+#### 1. Parser Agent (Genesis - Priority 2B) ✅ MCP Server Complete
+**Purpose**: Read scan outputs via MCP server, normalize to common Finding schema
 
-**Inputs**:
-- Tool 1 scan file (CKL, CKLB, or CSV format - e.g., PreSTIGe output)
-- Tool 2 scan file (CKL, CKLB, or CSV format - e.g., evaluate-STIG output)
+**Input Source**: User uploads via Streamlit UI
+- Tool 1 scan file (CKL, CKLB, or CSV format - e.g., PreSTIGe output: `prestige-scan.ckl`)
+- Tool 2 scan file (CKL, CKLB, or CSV format - e.g., evaluate-STIG output: `evaluate-stig-scan.csv`)
+
+**How It Ingests Data**:
+- Streamlit UI sends file paths to Genesis Parser Agent
+- Parser Agent calls MCP tools: `parse_ckl(filepath)` or `parse_csv(filepath)`
+- MCP server returns normalized JSON array of Finding objects
 
 **What it does**:
 1. Calls MCP tool: `parse_ckl()` or `parse_csv()` based on file format → gets list of findings from tool 1
@@ -180,96 +187,221 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Verify: All 366 rule IDs extracted correctly
 - Verify: No duplicate rule IDs, correct severity mapping, status values normalized
 
+**Output Format**: JSON array of Finding objects (see `mcp_server/example_parser_output.json`)
+```json
+{
+  "tool1_findings": [{"vuln_id": "V-230221", "status": "Open", ...}],
+  "tool2_findings": [{"vuln_id": "V-230221", "status": "NotAFinding", ...}]
+}
+```
+
+**Where Output Goes**:
+- Saved to Streamlit session state: `st.session_state.parsed_findings`
+- Displayed in Streamlit UI: "Parser Agent complete: 294 findings from Tool 1, 320 findings from Tool 2"
+- Passed to Gap Coverage Agent (next step)
+
 **Genesis Agent Setup**:
 - System prompt: "You are a parser agent. Call MCP tools to read scan files. Normalize to JSON schema. Never invent data."
 - MCP tools registered: `parse_ckl`, `parse_csv` (both work with any STIG tool output)
 - Output format: Structured JSON
 
-#### 2. Comparison Agent (Genesis - Priority 3)
-**Purpose**: Find disagreements and gaps between tools
+#### 2. Gap Identifier (Python Script - Priority 2B) ✅ Complete
+**Purpose**: Deterministic identification of findings reviewed by only one tool
 
-**Inputs**:
-- Normalized findings from Parser Agent (all 366 rules)
-- May also receive findings from Gap Coverage Agent (previously "Not Reviewed" items now reviewed)
+**Location**: `genesis_integration/gap_identifier.py`
 
-**What it does**:
-1. Group findings by `rule_id`
-2. For each rule, compare:
-   - **Agreement**: PreSTIGe says "Open", evaluate-STIG says "Open" → No action needed
-   - **Disagreement**: PreSTIGe says "Open", evaluate-STIG says "NotAFinding" → FLAG for Determination Agent
-   - **Gap**: Only one tool has a finding, other is missing or "Not_Reviewed" → Already handled by Gap Coverage Agent
-3. Create disagreement list with:
-   ```json
-   {
-     "rule_id": "V-230221",
-     "severity": "CAT I",
-     "prestige_status": "Open",
-     "evaluatestig_status": "NotAFinding",
-     "requires_validation": true
-   }
-   ```
-4. Prioritize by severity: CAT I > CAT II > CAT III
+**Input Source**: Parser Agent output (from `st.session_state.parsed_findings`)
 
-**Outputs**:
-- Disagreement queue: ~72 items (known from validation data)
-- Agreement list: Rules where both tools match (no further action)
-- Summary stats: "72 disagreements found, 46 resolved by Gap Coverage, 294 agreements"
+**What It Receives**:
+```python
+{
+  "tool1_findings": [{"vuln_id": "V-230221", ...}, ...],
+  "tool2_findings": [{"vuln_id": "V-230221", ...}, ...]
+}
+```
+
+**How It Works** (Pure Python logic, no LLM):
+1. Extract set of vuln_ids from Tool 1 findings
+2. Extract set of vuln_ids from Tool 2 findings
+3. Identify gaps:
+   - `tool1_only = tool1_ids - tool2_ids` (findings Tool 1 reviewed, Tool 2 didn't)
+   - `tool2_only = tool2_ids - tool1_ids` (findings Tool 2 reviewed, Tool 1 didn't)
+   - Also check for "Not_Reviewed" status in common findings
+4. Return list of gap findings with metadata
+
+**Output Format**: List of identified gaps
+```json
+[
+  {
+    "vuln_id": "V-230225",
+    "rule_id": "SV-230225r627750_rule",
+    "reviewed_by": "tool1_only",
+    "tool1_finding": {...},
+    "requires_validation": true,
+    "reason": "Tool 2 did not review this check"
+  },
+  {
+    "vuln_id": "V-230226",
+    "rule_id": "SV-230226r627750_rule",
+    "reviewed_by": "tool2_only",
+    "tool2_finding": {...},
+    "requires_validation": true,
+    "reason": "Tool 1 did not review this check"
+  }
+]
+```
+
+**Where Output Goes**:
+- Saved to `st.session_state.identified_gaps`
+- Displayed in Streamlit: "Gap Identifier: 46 gaps identified (22 from Tool 1 only, 24 from Tool 2 only)"
+- Passed to Gap Coverage Agent (next step)
+
+**Why a separate script?**
+- **Clean separation**: Deterministic logic (set comparison) vs LLM reasoning (CLI validation)
+- **Easy to test**: No LLM unpredictability, just pure Python
+- **Fast execution**: Runs instantly, no API calls
+- **Gap Coverage Agent stays focused**: Only does CLI validation (its core purpose)
+
+---
+
+#### 3. Gap Coverage Agent (Genesis - Priority 4) ✅ CLI Executor Complete
+**Purpose**: Validate identified gaps via CLI validation - fill gaps with actual verdicts
+
+**Input Source**: Gap Identifier output (from `st.session_state.identified_gaps`)
+
+**What It Receives**: List of gaps identified by gap_identifier.py
+```json
+[
+  {
+    "vuln_id": "V-230225",
+    "rule_id": "SV-230225r627750_rule",
+    "reviewed_by": "tool1_only",
+    "requires_validation": true
+  }
+]
+```
+
+**How It Ingests Data**:
+- Streamlit passes identified gaps to Genesis Gap Coverage Agent
+- Agent processes each gap one at a time
+
+**What It Does**:
+1. For each gap finding:
+   - Query Genesis RAG: "What is Check Text for rule V-230225?"
+   - Extract validation command from Check Text (e.g., `grep PermitRootLogin /etc/ssh/sshd_config`)
+2. Call Python CLI wrapper: `execute_command(cmd, system="rhel8-stig-lab")`
+3. Interpret command output to determine status: Open, NotAFinding, or Not_Applicable
+4. Assign confidence score based on output clarity (clear output = high confidence)
+
+**Output Format**: JSON array of newly-reviewed findings
+```json
+[
+  {
+    "vuln_id": "V-230225",
+    "status": "NotAFinding",
+    "finding_details": "Command output: PermitRootLogin no",
+    "confidence_score": 95,
+    "validation_source": "gap_coverage_agent"
+  }
+]
+```
+
+**Where Output Goes**:
+- Merged into `st.session_state.all_findings` (combined with tool1 + tool2 findings)
+- Displayed in Streamlit: "Gap Coverage complete: 46 gaps filled, 43 high confidence, 3 flagged for review"
+- Passed to Comparison Agent (next step)
 
 **Testing**:
-- Use validation data to confirm 72 known disagreements are detected
-- Verify correct prioritization (CAT I first)
-- Check: No false disagreements (e.g., "Open" vs "open" should match)
-
-**Genesis Agent Setup**:
-- System prompt: "Compare tool findings. Flag disagreements. Prioritize by severity. Output JSON."
-- Logic: Exact status string matching (handle case sensitivity)
-
-#### 3. Gap Coverage Agent (Genesis - Priority 6)
-**Purpose**: Fill "Not Reviewed" gaps - extract commands from STIG XML, execute via CLI, determine status
-
-**Inputs**:
-- Findings marked "Not_Reviewed" from Parser Agent (~46 known gaps)
-- Access to Genesis RAG (STIG XML knowledge base)
-
-**What it does**:
-1. For each "Not_Reviewed" finding:
-   - Query RAG: "What is the Check Text for rule V-230221?"
-   - RAG returns: STIG requirement paragraph (e.g., "Verify PermitRootLogin is set to no in sshd_config...")
-2. Extract validation command from Check Text:
-   - LLM reads: "Run: grep PermitRootLogin /etc/ssh/sshd_config"
-   - Extracts command: `grep PermitRootLogin /etc/ssh/sshd_config`
-3. Call Python wrapper to execute command via Fabric SSH:
-   - Python function: `execute_command(command, use_sudo=False)`
-   - Returns: `{stdout, stderr, exit_code}`
-4. Interpret output against STIG requirement:
-   - Stdout shows "PermitRootLogin no" → Status: "NotAFinding"
-   - Stdout shows "PermitRootLogin yes" → Status: "Open"
-   - Command fails or unclear → Status: "Not_Reviewed", flag for human review
-5. Add finding details and confidence score
-
-**Outputs**:
-- New findings for previously "Not_Reviewed" items
-- Each with: `{rule_id, status, finding_details, confidence_score, command_executed}`
-- Pass to Comparison Agent to include in overall analysis
-
-**Testing**:
-- Start with 5-10 known "Not_Reviewed" rules
+- Start with 5-10 known gaps
 - Verify: Correct command extraction from Check Text
 - Verify: SSH execution works, results interpreted correctly
 - Compare against manual ground truth
 
 **Genesis Agent Setup**:
 - System prompt: "Extract validation command from STIG Check Text. Call Python function to execute. Interpret results. Be conservative - flag uncertainty."
-- RAG queries: "Find Check Text for V-230221"
+- RAG queries: "Find Check Text for V-230225"
 - Function calling: `execute_command(cmd, use_sudo)`
 - Confidence threshold: <80% → flag for human review
 
-#### 4. Determination Agent (Genesis - Priority 4)
+---
+
+#### 4. Comparison Agent (Genesis - Priority 5)
+**Purpose**: Compare findings from Tool 1 + Tool 2 + Gap Coverage results → categorize agreements and disagreements
+
+**Input Source**: 
+- Parser Agent output: `st.session_state.parsed_findings`
+- Gap Coverage Agent output: `st.session_state.gap_coverage_results`
+
+**What It Receives**: All findings from all sources (366 total rules)
+- Tool 1 findings (e.g., 294 reviewed by PreSTIGe)
+- Tool 2 findings (e.g., 320 reviewed by evaluate-STIG)
+- Gap Coverage findings (e.g., 46 newly validated)
+
+**How It Ingests Data**:
+- Streamlit merges all findings: `all_findings = merge_findings(tool1, tool2, gap_coverage)`
+- Genesis Comparison Agent receives combined dataset grouped by `rule_id`
+
+**What It Does**:
+1. Group all findings by `rule_id` (366 total RHEL 8 rules)
+2. For each rule, compare statuses:
+   - **Agreement**: Tool 1 says "Open", Tool 2 says "Open" → Both agree, no action needed
+   - **Agreement**: Tool 1 says "NotAFinding", Tool 2 says "NotAFinding" → Both agree, no action needed
+   - **Disagreement**: Tool 1 says "Open", Tool 2 says "NotAFinding" → FLAG for Determination Agent
+   - **Disagreement**: Any mismatch in status → FLAG for Determination Agent
+3. Include Gap Coverage results as trusted verdicts (already CLI-validated)
+4. Prioritize disagreements by severity: CAT I > CAT II > CAT III
+
+**Output Format**: Categorized findings
+```json
+{
+  "agreements": [
+    {"vuln_id": "V-230222", "status": "NotAFinding", "confidence": "high", "source": "both_tools_agree"}
+  ],
+  "disagreements": [
+    {"vuln_id": "V-230221", "tool1_status": "Open", "tool2_status": "NotAFinding", "severity": "high"}
+  ],
+  "summary": {"total": 366, "agreements": 294, "disagreements": 72, "gap_coverage_filled": 46}
+}
+```
+
+**Where Output Goes**:
+- Disagreements → Saved to `st.session_state.disagreement_queue` → Passed to Determination Agent
+- Agreements → Saved to `st.session_state.final_findings` (no further validation needed)
+- Displayed in Streamlit: "Comparison complete: 294 agreements, 72 disagreements require determination"
+
+**Testing**:
+- Use validation data to confirm 72 known disagreements are detected
+- Verify correct prioritization (CAT I first)
+- Check: No false disagreements (e.g., "Open" vs "open" should match via normalization)
+
+**Genesis Agent Setup**:
+- System prompt: "Compare tool findings from all sources. Flag disagreements. Prioritize by severity. Output JSON."
+- Logic: Exact status string matching (case-insensitive)
+
+---
+
+#### 5. Determination Agent (Genesis - Priority 6)
 **Purpose**: Resolve **ALL** disagreements (regardless of severity: CAT I, II, III) by running CLI validation to determine ground truth
 
-**Inputs**:
-- Disagreement queue from Comparison Agent (~72 items total - all severities)
-- Access to Genesis RAG (STIG XML for requirements)
+**Input Source**: Comparison Agent output (`st.session_state.disagreement_queue`)
+
+**What It Receives**: Disagreements only (~72 findings)
+```json
+[
+  {
+    "vuln_id": "V-230221",
+    "rule_id": "SV-230221r627750_rule",
+    "tool1_status": "Open",
+    "tool2_status": "NotAFinding",
+    "severity": "high"
+  }
+]
+```
+
+**How It Ingests Data**:
+- Streamlit passes disagreement queue to Genesis Determination Agent
+- Agent processes each disagreement one at a time
+- Has access to Genesis RAG (STIG XML knowledge base)
 
 **What it does**:
 1. For each disagreement:
@@ -285,20 +417,34 @@ These are **not** implementation priorities for the 17-day timeline, but good to
    - "PreSTIGe was correct, evaluate-STIG was false negative"
    - "evaluate-STIG was correct, PreSTIGe was false positive"
 
-**Outputs**:
-- Resolved findings with:
-  ```json
+**What It Does**:
+1. Query Genesis RAG: "What is Check Text for rule V-230221?"
+2. Extract validation command (same logic as Gap Coverage Agent)
+3. Call Python CLI wrapper: `execute_command(cmd, system="rhel8-stig-lab")`
+4. Interpret output to determine ground truth
+5. Assign confidence score
+
+**Output Format**: Resolved disagreements with ARES verdict
+```json
+[
   {
-    "rule_id": "V-230221",
-    "ares_verdict": "Open",
-    "prestige_verdict": "Open",
-    "evaluatestig_verdict": "NotAFinding",
-    "ares_agrees_with": "PreSTIGe",
-    "finding_details": "Verified via CLI: PermitRootLogin is set to yes",
-    "command_executed": "grep PermitRootLogin /etc/ssh/sshd_config",
-    "confidence": 95
+    "vuln_id": "V-230221",
+    "tool1_status": "Open",
+    "tool2_status": "NotAFinding",
+    "ares_verdict": "NotAFinding",
+    "evidence": "Command output: yum check-update returned 0 packages",
+    "confidence_score": 95,
+    "command_executed": "yum check-update",
+    "validation_source": "determination_agent"
   }
-  ```
+]
+```
+
+**Where Output Goes**:
+- High confidence (≥90%) → Saved to `st.session_state.final_findings` (auto-resolved)
+- Low confidence (<90%) → Saved to `st.session_state.review_queue` (human review required)
+- Displayed in Streamlit: "Determination complete: 68 auto-resolved, 4 flagged for human review"
+- Passed to Reporting Agent (next step)
 
 **Testing**:
 - Use 10-20 known disagreements with manual ground truth
@@ -310,7 +456,9 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - RAG queries: Check Text lookup
 - Function calling: `execute_command(cmd, use_sudo)`
 
-#### 5. Spot Check Agent (Genesis - Priority 7 - **OPTIONAL**)
+---
+
+#### 6. Spot Check Agent (Genesis - Priority 7 - **OPTIONAL**)
 **Purpose**: Triple-check CAT I findings or unclear findings that need further investigation before human review
 
 **Note**: This is the **least important agent**. Consider skipping if timeline is tight. Determination Agent already handles all disagreements.
@@ -341,35 +489,66 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - System prompt: "Validate all CAT I findings via CLI. Triple-check critical security issues. Flag any false negatives immediately."
 - Simpler than Determination (no disagreement resolution, just validation)
 
-#### 6. Reporting Agent (Genesis - Priority 8)
+---
+
+#### 7. Reporting Agent (Genesis - Priority 8)
 **Purpose**: Generate final reconciled output and summary metrics
 
-**Inputs**:
-- Resolved findings from Determination Agent
-- Gap coverage results from Gap Coverage Agent
-- Spot check results from Spot Check Agent
-- Agreement list from Comparison Agent
+**Input Source**: All agent outputs combined in Streamlit
+- Agreements from Comparison Agent: `st.session_state.final_findings` (auto-accepted)
+- Gap Coverage results: `st.session_state.gap_coverage_results` (newly reviewed findings)
+- Determination results: `st.session_state.final_findings` (resolved disagreements)
+- Human review queue: `st.session_state.review_queue` (low-confidence findings)
+
+**What It Receives**: Complete dataset of all 366 RHEL 8 rules
+```json
+{
+  "agreements": 294,
+  "gap_coverage": 46,
+  "determination_resolved": 68,
+  "human_review_required": 4,
+  "total": 366
+}
+```
+
+**How It Ingests Data**:
+- Streamlit merges all results into unified dataset
+- Genesis Reporting Agent receives: `{"all_findings": [...], "metadata": {...}}`
 
 **What it does**:
 1. Combine all findings into final reconciled list:
-   - Disagreements → use ARES verdict
-   - Agreements → keep tool status
-   - Gaps → use Gap Coverage status
-   - Spot checks → use validated status
+   - Disagreements → use ARES verdict (from Determination Agent)
+   - Agreements → keep tool status (both tools matched)
+   - Gaps → use Gap Coverage status (newly validated)
+   - Low confidence → include in human review queue with flagging
 2. Generate summary metrics:
    - Total findings: 366 rules
    - Disagreements resolved: 72
-   - ARES accuracy: X% vs manual ground truth
-   - Time saved: "18 minutes (manual: 3-4 hours)"
-3. Export formats:
-   - JSON (for Streamlit display)
-   - CSV (for spreadsheet import)
-   - CKL (for STIG Viewer import)
+   - Gap coverage: 46 newly reviewed
+   - Human review required: 4 low-confidence items
+   - Time saved: "Completed in 18 minutes (manual: 3-4 hours)"
+3. Generate export files:
+   - Reconciled CKL (for STIG Viewer import)
+   - CSV report (for spreadsheet analysis)
+   - JSON (for API/automation)
 
-**Outputs**:
-- Final reconciled findings list
-- Summary dashboard data
-- Export files
+**Output Format**: Final reconciled findings + exports
+```json
+{
+  "reconciled_findings": [{"vuln_id": "V-230221", "final_status": "Open", "source": "ares_determination", ...}],
+  "summary": {"total": 366, "high_confidence": 362, "review_required": 4},
+  "exports": {
+    "ckl_path": "output/reconciled_findings.ckl",
+    "csv_path": "output/reconciled_findings.csv"
+  }
+}
+```
+
+**Where Output Goes**:
+- Displayed in Streamlit: Final dashboard with metrics, charts, and export buttons
+- CKL file saved: User can download and open in STIG Viewer
+- CSV file saved: User can import to spreadsheet for further analysis
+- Human review queue: Displays 4 flagged items with "Review" button for each
 
 **Testing**:
 - Verify: All 366 rules accounted for

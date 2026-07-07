@@ -17,6 +17,6 @@ spec:
         - name: REPLACE_WITH_IMAGE_PULL_SECRET
       containers:
         - name: ares-stig-parser
-          image: REPLACE_WITH_IMAGE_URL
+          image: registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2
           ports:
             - containerPort: 8000
