@@ -92,7 +92,7 @@ See `docs/architecture.md` for detailed system design.
 - Test Data: 72 known disagreements, 46 gaps, 294 agreements
 
 **Workflow**:
-1. Upload scan files from any STIG tool (CKL/CKLB/CSV format)
+1. Upload scan files from any STIG tool (CKL/CSV format)
 2. **Parser Agent** (Genesis): Normalizes both tool outputs via MCP parse_ckl/parse_csv tools
 3. **Gap Identifier Script** (Python): Deterministic set comparison identifies gaps (not reviewed by one/both tools)
 4. **Gap Coverage Agent** (Genesis): Validates gaps via RAG (Tool Mode) + CLI executor
