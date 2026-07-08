@@ -78,27 +78,37 @@ Genesis will auto-discover the MCP server and expose `parse_ckl` and `parse_csv`
 See `docs/architecture.md` for detailed system design.
 
 **Components**:
-- **6 Genesis AI agents**: Parser, Gap Coverage, Comparison, Determination, Spot Check (optional), Reporting
-- **MCP Server**: Parses CKL/CKLB/CSV scan outputs to normalized schema (format-based, tool-agnostic)
+- **4 Genesis AI agents**: Parser, Gap Coverage, Determination, Reporting
+- **2 Python scripts**: Gap Identifier (deterministic gap detection), Comparison (deterministic status comparison)
+- **MCP Server**: Exposes 4 tools - parse_ckl, parse_csv, execute_command, generate_ckl
 - **CLI Executor**: Fabric SSH client for autonomous command execution
 - **Streamlit UI**: Workflow orchestration and human review interface
-- **Genesis RAG**: RHEL 8 STIG XML semantic search
+- **Genesis RAG (Tool Mode)**: RHEL 8 STIG documentation for Check Text retrieval
 
-**Demo Target**: RHEL8-STIG-Lab VM (VirtualBox on Roman's computer)
+**Demo Target**: RHEL8-STIG-Lab VM (VirtualBox)
 - IP: 10.0.2.15
-- User: rdidomizio
-- STIG: RHEL 8 (366 rules)
-- Test Data: 72 known disagreements, 46 gaps
+- User: ares-validator (restricted read-only user with limited sudo)
+- STIG: RHEL 8 V2R7 (366 rules)
+- Test Data: 72 known disagreements, 46 gaps, 294 agreements
 
 **Workflow**:
 1. Upload scan files from any STIG tool (CKL/CKLB/CSV format)
-2. **Parser Agent**: Normalizes both tool outputs to common Finding schema via MCP server
-3. **Gap Identifier** (Python): Deterministic script identifies findings reviewed by only one tool
-4. **Gap Coverage Agent**: Validates identified gaps via autonomous CLI validation (fills gaps)
-5. **Comparison Agent**: Categorizes findings from both tools + gap coverage results into: agreements, disagreements
-6. **Determination Agent**: Resolves disagreements via autonomous CLI validation to determine ground truth
-7. **Reporting Agent**: Generates reconciled CKL + CSV + human review queue for low-confidence findings
-8. Human reviews flagged items in Streamlit UI
+2. **Parser Agent** (Genesis): Normalizes both tool outputs via MCP parse_ckl/parse_csv tools
+3. **Gap Identifier Script** (Python): Deterministic set comparison identifies gaps (not reviewed by one/both tools)
+4. **Gap Coverage Agent** (Genesis): Validates gaps via RAG (Tool Mode) + CLI executor
+   - Queries Genesis RAG for Check Text
+   - Extracts validation commands
+   - Executes via SSH (execute_command tool)
+   - Interprets output to assign status
+5. **Comparison Script** (Python): Deterministic status comparison → agreements + disagreements
+6. **Determination Agent** (Genesis): Resolves disagreements via RAG + CLI executor
+   - Similar to Gap Coverage but handles contradictions
+   - Determines which tool was correct
+7. **Reporting Agent** (Genesis): Comprehensive reporting
+   - Generates reconciled CKL via generate_ckl tool
+   - Metrics, recommendations, POA&M comments
+   - Root cause analysis, human review queue
+8. Human reviews low-confidence findings in Streamlit UI
 9. Export final reconciled CKL for STIG Viewer
 
 ## Team
@@ -124,17 +134,19 @@ See `ARES-PROJECT-CONTEXT.md` (3,285 lines) and `team-design-doc.md` (1,059 line
 ## Development
 
 **Priority-Ordered Tasks**:
-1. MCP Server (Priority 1) - CRITICAL PATH ✅ Complete
-2. CLI Executor (Priority 2A) - CRITICAL PATH ✅ Complete
-3. Gap Identifier Script (Priority 2B) - Deterministic gap detection ✅ Complete
-4. Parser Agent (Priority 3) - Depends on MCP Server
-5. Gap Coverage Agent (Priority 4) - Validates identified gaps via CLI
-6. Comparison Agent (Priority 5) - Compares tools + gap coverage
-7. Determination Agent (Priority 6) - Most complex, resolves disagreements
-8. Genesis Integration Client (Priority 7)
-9. Reporting Agent (Priority 8)
-10. Streamlit UI (Priority 9)
-11. Integration Testing (Priority 10)
+1. ✅ MCP Server (Priority 1) - parse_ckl, parse_csv tools
+2. ✅ CLI Executor (Priority 2A) - Fabric SSH, 1,126 passing tests
+3. ✅ Gap Identifier Script (Priority 2B) - Deterministic gap detection
+4. 🚧 Parser Agent (Priority 3) - Genesis agent with MCP connector
+5. 🚧 Gap Coverage Agent (Priority 4) - Genesis + RAG Tool Mode + CLI executor
+6. ⏳ Comparison Script (Priority 5) - Python script, deterministic comparison
+7. ⏳ Determination Agent (Priority 6) - Genesis + RAG Tool Mode + CLI executor
+8. ⏳ Genesis Integration Client (Priority 7) - API client for agent calls
+9. ⏳ Reporting Agent (Priority 8) - Genesis with generate_ckl tool
+10. ⏳ Streamlit UI (Priority 9) - Full workflow orchestration
+11. ⏳ Integration Testing (Priority 10) - End-to-end validation
+
+**Current Focus:** Gap Coverage Agent configuration and testing (Priority 4)
 
 **Testing**:
 ```bash
@@ -166,22 +178,29 @@ pytest tests/test_ckl_parser.py -v
 
 ## Documentation
 
-- `ARES-PROJECT-CONTEXT.md` (3,285 lines) - Complete implementation guide
-- `team-design-doc.md` (1,059 lines) - Team design document
-- `docs/architecture.md` - System architecture diagrams
-- `docs/agent_prompts.md` - Genesis agent system prompts
+- `ARES-PROJECT-CONTEXT.md` - Complete implementation guide
+- `team-design-doc.md` - Detailed agent specifications
+- `docs/architecture.md` - System architecture and data flow
+- `docs/genesis_agent_configurations.md` - Complete agent config reference
+- `docs/mcp_tools_specification.md` - MCP tool specifications
 - `docs/deployment.md` - Deployment guide
-- `genesis_agents/*.txt` - Individual agent prompt templates
+- `genesis_agents/*.txt` - Agent prompts (Parser, Gap Coverage, Determination, Reporting)
 
 ## Security
 
-**Read-Only Operations**: CLI Executor only runs read-only commands (grep, cat, ls, systemctl status, etc.)
+**Restricted SSH User**: `ares-validator` with hybrid security approach:
+- Read-only filesystem permissions (except /tmp)
+- Sudoers blacklist blocks destructive commands
+- Python command validator provides additional safety
 
-**Audit Logging**: Every command execution logged to append-only JSON log with timestamp, system, rule, command, output, exit code.
+**Audit Logging**: Every command execution logged with timestamp, system, rule, command, output, exit code.
 
-**Human Oversight**: Low-confidence findings flagged for manual review before final CKL export.
+**Human Oversight**: Low-confidence findings (<80%) flagged for manual review before final CKL export.
 
-**Command Validation**: Optional blacklist for dangerous commands (rm, dd, mkfs, etc.)
+**Multi-Layer Validation**: 
+- OS-level: sudoers blacklist
+- Application-level: Python command validator
+- Filesystem-level: Read-only permissions
 
 ## License
 

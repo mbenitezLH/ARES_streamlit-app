@@ -1,0 +1,668 @@
+Genesis
+
+API
+Genesis exposes several API surfaces for different client ecosystems. The OpenAI-compatible surface supports OpenAI clients and familiar /v1 routes, the Anthropic-compatible surface supports Anthropic-style messages clients, and the Agent Gateway invokes agents that already exist in Genesis. While not every upstream provider method is implemented, the supported APIs are RESTful and support both streaming and non-streaming responses where available.
+
+Looking for full API docs?
+
+For more detailed API information, refer to the full Genesis API Docs.
+
+Differences from the OpenAI API
+This documentation will outline the available methods and provide guidance on how to use them effectively, noting that not all OpenAI API methods are currently supported. There are a few key differences between the official OpenAI API implementation and this platform's implementation:
+
+Threads are not stored persistently, but still are useful at runtime.
+Tools are limited due to keeping information within the network perimeter.
+Additional information can be fetched from some endpoints using the metadata query parameter.
+Specifying a temperature less than 0.1 will enable Greedy Decoding.
+Authentication
+To authenticate with the API, a token must be provided with each request. The token can be created using the Token UI within the Genesis web app, and it is essential to treat this token like a password, keeping it secure and confidential to prevent unauthorized access. All Genesis API requests, including Anthropic-compatible requests, should include the token in the Authorization header with the format Bearer <token_value>. Do not share the token or hardcode it in your applications; instead, use secure methods to store and manage the token, such as environment variables or secure token storage mechanisms.
+
+See the Tokens help page for more information.
+
+Endpoint Guide and Compatibility
+This section answers two practical questions:
+
+Which endpoint family should your client use?
+What is not supported because Genesis does not persist chat state server-side?
+These endpoint families are the main application-facing interfaces for both on-prem hosted models and cloud-hosted models exposed through Genesis. The wire format you choose is primarily a client compatibility decision, not a separate hosting-mode decision. Pick the endpoint family that matches the SDK or integration you are using.
+
+Client Starting Points
+If your client speaks...	Use this base path	Main route	Notes
+OpenAI Chat Completions	/v1	/chat/completions	Supported and broadly compatible today, but prefer /v1/responses for new OpenAI-style integrations when possible.
+OpenAI Responses	/v1	/responses	Preferred modern OpenAI-style interface and the long-term direction beyond chat completions.
+Anthropic Messages	/api/anthropic/v1	/messages	Best default for Anthropic-native clients. This surface also provides Anthropic-formatted /models responses for clients that expect them.
+OpenAI Assistants / Threads / Runs	/v1	/assistants, /threads, and /threads/runs	Deprecated. Use only when you specifically need the legacy assistant-runtime workflow.
+A Genesis agent that already exists	/api/v1	/agents/{agentId}/chat/completions	This path is part of the Agent Gateway. Use it when Genesis should execute a prebuilt agent for you rather than just a base model call.
+Anthropic endpoint naming
+
+For Anthropic-compatible clients, configure the client base URL as https://api.ai.us.lmco.com/api/anthropic/v1 and call /messages. The full request path is https://api.ai.us.lmco.com/api/anthropic/v1/messages. Do not use the OpenAI /v1 base URL for Anthropic SDKs.
+
+Chat Persistence Expectations
+Genesis does not persist chat conversations server-side for general reuse. Treat the base model endpoints as stateless. If you want multi-turn context, your client should resend the relevant conversation history on each request.
+
+Practical rule of thumb
+
+If your application needs durable chat history, store it in your own application and send the needed context back to Genesis on each turn.
+
+This affects the endpoint families as follows:
+
+/v1/chat/completions
+Supported as a stateless generation interface.
+The persistent chat-completion management APIs are not supported: get, list, update, and delete.
+Do not assume server-side conversation history can be resumed later from Genesis.
+/v1/responses
+Treat this as stateless request/response interaction.
+Do not assume stored response objects, conversation retrieval, or server-side continuation without resending prior context.
+/api/anthropic/v1/messages
+This is the recommended Anthropic-compatible messages endpoint.
+Use this path for Anthropic SDKs and other Anthropic-native integrations.
+Use the abbreviated /api/anthropic for configuring the Claude Desktop application
+Use /api/anthropic/v1/models when an Anthropic-native client needs a /models route with Anthropic-shaped responses.
+Treat messages calls as stateless request/response interaction in Anthropic-style format.
+Do not assume stored message history, conversation retrieval, or server-side continuation without resending prior context.
+/v1/messages
+This route exists for compatibility, but it is not the recommended starting point for Anthropic-native clients.
+Prefer /api/anthropic/v1/messages unless you are maintaining an existing integration that already depends on /v1/messages.
+Agent Gateway: /api/v1/agents/{agentId}
+This is the Genesis Agent Gateway for invoking an existing agent rather than a base model.
+The current primary entry point is /chat/completions.
+/responses on the Agent Gateway is planned future work.
+Treat Agent Gateway calls as runtime execution, not durable server-side chat storage.
+threads.create_and_run and the legacy assistants workflow
+This assistant-thread workflow is deprecated.
+Threads are useful at runtime, but Genesis does not persist them as durable chat history.
+Use this flow when you need assistant-runtime execution semantics, not when you need long-lived server-side chat storage.
+Do not assume later history retrieval, durable thread resumption, or persistent inbox-style conversation management.
+Base URLs
+
+Choose the base URL that matches the endpoint family you are calling:
+
+OpenAI-compatible model APIs: https://api.ai.us.lmco.com/v1
+Anthropic-compatible model APIs: https://api.ai.us.lmco.com/api/anthropic/v1
+Agent Gateway APIs: https://api.ai.us.lmco.com/api/v1
+Most examples on this page use the OpenAI-compatible base URL, so $BASE_URL means https://api.ai.us.lmco.com/v1 unless the section says otherwise.
+
+Anthropic Messages
+Use the Anthropic-compatible Messages endpoint when your application or SDK expects Anthropic request and response shapes.
+
+Set the Anthropic base URL to https://api.ai.us.lmco.com/api/anthropic/v1. The messages.create operation then calls /messages under that base URL.
+
+Copy
+export ANTHROPIC_BASE_URL="<api_url>/api/anthropic/v1"
+export GENESIS_API_TOKEN="<your_genesis_token>"
+
+curl "$ANTHROPIC_BASE_URL/messages" \
+  --header "Authorization: Bearer $GENESIS_API_TOKEN" \
+  --header "content-type: application/json" \
+  --data '{
+    "model": "<model_name>",
+    "max_tokens": 256,
+    "messages": [
+      {
+        "role": "user",
+        "content": "Write a concise project status update."
+      }
+    ]
+  }'
+If your client needs model discovery in the Anthropic format, use https://api.ai.us.lmco.com/api/anthropic/v1/models with the same token.
+
+Chat Completions
+Create chat completions
+Request to chat completions endpoint. Reference
+
+curl
+python
+Copy
+curl $BASE_URL/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "openai-organization: $MY_ORGANIZATION" \
+  -d '{
+    "model": "gpt-oss-120b",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Think and write your step-by-step reasoning before responding. Explain why the sky is blue."
+      }
+    ]
+  }'
+Copy
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "To explain why the sky is blue, I'll follow a step-by-step reasoning process:\n\n1. **Understanding Light**: The first step is to understand what light is. Light is a form of electromagnetic radiation that is visible to the human eye. It comes in various wavelengths, which we perceive as different colors. The visible spectrum of light, from longest wavelength to shortest, consists of red, orange, yellow, green, blue, indigo, and violet.\n\n2. **Sunlight Composition**: Next, consider the composition of sunlight. Sunlight is made up of all the colors of the visible spectrum. When sunlight enters Earth's atmosphere, it consists of these various wavelengths of light.\n\n3. **Atmospheric Interaction**: The key to understanding why the sky appears blue lies in how sunlight interacts with the Earth's atmosphere. The atmosphere is composed of different gases, including nitrogen (N2) and oxygen (O2), as well as small particles like dust and water vapor.\n\n4. **Scattering of Light**: When sunlight enters the atmosphere, it encounters these tiny molecules of gases and particles. The shorter, blue wavelengths are scattered more than the longer, red wavelengths due to a phenomenon known as Rayleigh scattering, named after the British physicist Lord Rayleigh, who first described it in the late 19th century. This scattering effect is more pronounced for shorter wavelengths because the smaller gas molecules in the atmosphere are more effective at scattering the shorter wavelengths of light.\n\n5. **Perception of Blue Sky**: As a result of this scattering, the blue light is distributed throughout the atmosphere, reaching our eyes from all directions. This is why the sky appears blue during the daytime, especially in directions perpendicular to the sun's rays. The blue color we see is the combination of all the scattered blue light that reaches our eyes from different parts of the atmosphere.\n\n6. **Variations and Exceptions**: It's also important to consider why the sky might not always appear blue. During sunrise and sunset, the sky can take on hues of red, orange, and pink. This is because the light has to travel through more of the atmosphere to reach our eyes, and much of the blue light is scattered away, leaving mainly the longer wavelengths, which we perceive as red and orange. Additionally, pollution and dust in the atmosphere can also alter the apparent color of the sky by scattering light in different ways.\n\nBy following this step-by-step reasoning, we can conclude that the sky appears blue because of the way that shorter wavelengths of light, specifically blue light, are scattered by the small molecules of gases in the Earth's atmosphere. This phenomenon, known as Rayleigh scattering, is responsible for the blue color of the sky during the daytime.",
+        "reasoning_content": null,
+        "role": "assistant",
+        "tool_calls": []
+      },
+      "stop_reason": null
+    }
+  ],
+  "created": 1742145152,
+  "id": "chatcmpl-61fdf980-d365-41b8-b22c-16dd08cba50a",
+  "model": "gpt-oss-120b",
+  "object": "chat.completion",
+  "prompt_logprobs": null,
+  "usage": {
+    "completion_tokens": 546,
+    "prompt_tokens": 53,
+    "prompt_tokens_details": null,
+    "total_tokens": 599
+  }
+}
+Chat completions object reference
+
+Unsupported APIs
+The following API endpoints are unsupported by the platform because of the data sensitivity:
+
+Get chat completion
+Get chat messages
+List Chat Completions
+Update chat completion
+Delete chat completion
+Streaming
+curl
+python
+Copy
+curl $BASE_URL/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "openai-organization: $MY_ORGANIZATION" \
+  -d '{
+    "model": "gpt-oss-120b",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Think and write your step-by-step reasoning before responding. Explain why the sky is blue."
+      }
+    ],
+    "stream": true
+  }'
+Copy
+data: {"id":"chatcmpl-45fc354e-eec7-4b53-83a3-b7d0d2ea9e54","object":"chat.completion.chunk","created":1742147551,"model":"gpt-oss-120b","choices":[{"index":0,"delta":{"content":""},"finish_reason":null}],"usage":{"prompt_tokens":0,"total_tokens":0}}
+
+data: {"id":"chatcmpl-45fc354e-eec7-4b53-83a3-b7d0d2ea9e54","object":"chat.completion.chunk","created":1742147551,"model":"gpt-oss-120b","choices":[{"index":0,"delta":{"content":"To"},"finish_reason":null}],"usage":{"prompt_tokens":0,"total_tokens":0}}
+
+...
+
+data: {"id":"chatcmpl-45fc354e-eec7-4b53-83a3-b7d0d2ea9e54","object":"chat.completion.chunk","created":1742147551,"model":"gpt-oss-120b","choices":[{"index":0,"delta":{"content":"."},"finish_reason":null}],"usage":{"prompt_tokens":0,"total_tokens":0}}
+
+data: {"id":"chatcmpl-45fc354e-eec7-4b53-83a3-b7d0d2ea9e54","object":"chat.completion.chunk","created":1742147551,"model":"gpt-oss-120b","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"total_tokens":0}}
+
+data: {"id":"chatcmpl-45fc354e-eec7-4b53-83a3-b7d0d2ea9e54","object":"chat.completion.chunk","created":1742147551,"model":"gpt-oss-120b","choices":[],"usage":{"prompt_tokens":53,"completion_tokens":578,"total_tokens":631}}
+
+data: [DONE]
+The chat completion chunk object reference
+
+Structured Outputs
+Structured outputs allow you to constrain a model's output to a "schema". This is particularly desirable if you are passing model outputs to another system that expects a consistent format. You can define a JSON schema using the response_format field:
+
+Copy
+from openai import OpenAI
+import os
+
+# Use OpenAI Python SDK
+client = OpenAI(
+  base_url="https://api.ai.us.lmco.com/v1",
+  api_key=os.getenv("OPENAI_API_KEY"),
+)
+
+# Define response schema
+response_format = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "person",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "title": "person",
+            "properties": {
+                "name": {
+                    "type": "string",                   # Ex: Using RegEx patterns
+                    "pattern": "^[A-Z][a-z]{3}$"        # Must be 1 uppercase character followed by 3 lowercase characters
+                },
+                "email": {
+                    "type": "string",                   # Ex: Using JSON string formats
+                    "format": "email"                   # Must be a valid email
+                },
+                "age": {
+                    "type": "integer",                  # Ex: Using numeric constraints
+                    "minimum": 10,                      # Must be in the range [10, 50]
+                    "maximum": 50
+                },
+                "favorite_color": {
+                    "type": "string",                   # Ex: Using string enumerations
+                    "enum": ["red", "green", "blue"]    # Must be one of "red", "green", or "blue"
+                }
+            },
+            "required": ["name", "email", "age", "favorite_color"]
+        }
+    }
+}
+
+# Set chat messages
+# Important: It is recommended to include the response schema as part of your initial message or system prompt
+messages = [
+    {
+        "role": "user",
+        "content": f"Respond with a JSON object describing a person using this format: {response_format}",
+    }
+]
+
+# Send messages
+completion = client.chat.completions.create(
+    model="gpt-oss-120b",
+    messages=messages,                  # Include response schema in messages (optional, but recommended)
+    response_format=response_format,    # Set `response_format` field (required)
+)
+
+# Print result
+print(completion.choices[0].message.content)
+Example output:
+
+Copy
+{
+  "age": 30,
+  "email": "john.doe@example.com",
+  "favorite_color": "blue",
+  "name": "John"
+}
+Models
+Gets a list of models that is supported by the platform. You can get more information by passing the metadata=true query param, i.e., $BASE_URL/models?metadata=true.
+
+List Models
+curl
+python
+Copy
+curl --header "Authorization: Bearer $OPENAI_API_KEY" $BASE_URL/models
+Copy
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "gpt-oss-120b",
+      "created": 1733703798,
+      "object": "model",
+      "owned_by": "ai-factory"
+    },
+...
+  ]
+}
+Retrieve Model
+Gets a specific model with basic information.
+
+curl
+python
+Copy
+curl $BASE_URL/models/gpt-oss-120b \
+  -H "Authorization: Bearer $OPENAI_API_KEY"
+Copy
+{
+  "id": "gpt-oss-120b",
+  "created": 1756864884,
+  "object": "model",
+  "owned_by": "ai-factory"
+}
+Embeddings
+Request to embeddings endpoint:
+
+curl
+python
+Copy
+curl $BASE_URL/embeddings \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "openai-organization: $MY_ORGANIZATION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input": "The color of the sky is a result of a particular type of scattering called Rayleigh scattering.",
+    "model": "embeddinggemma-300m"
+  }'
+Copy
+{
+  "object": "list",
+  "data": [
+    {
+      "object": "embedding",
+      "embedding": [
+        0.0023064255,
+        -0.009327292,
+        ...
+        -0.0028842222,
+      ],
+      "index": 0
+    }
+  ],
+  "model": "embeddinggemma-300m",
+  "usage": {
+    "prompt_tokens": 20,
+    "total_tokens": 20
+  }
+}
+Reranking
+Request to reranking endpoint:
+
+Note: the base_url for the rerank endpoint is specific and ends with api/v1/rerank
+
+curl
+python
+Copy
+curl https://api.ai.us.lmco.com/api/v1/rerank \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "openai-organization: $MY_ORGANIZATION" \
+  -d '{
+  "input": {
+    "query": "which of these texts describe a type of technological innovation related to artificial intelligence?",
+    "texts": [
+      "Machine learning is a type of artificial intelligence that involves the use of algorithms to analyze data and make predictions.",
+      "I have been hearing a lot about the potential risks and benefits of AI and I am not sure what to think.",
+      "The concept of deep learning refers to a type of machine learning that uses neural networks to analyze data.",
+      "The process of data mining is the use of algorithms to discover patterns and relationships in large datasets.",
+      "The idea of human-computer interaction is a crucial aspect of designing user-friendly and effective technological systems.",
+      "The water cycle is the continuous process by which water is circulated between the Earth and the atmosphere.",
+      "The use of natural language processing is a powerful tool for analyzing and generating human language."
+    ]
+  },
+  "ranker": "ms-marco-minilm-l6-v2"
+}'
+Valid choices for "ranker" are "auto" or a specific reranking model name. Current default configuration for auto is ms-marco-minilm-l6-v2, but that is subject to change in the future as more models are made available.
+
+Response:
+
+The response is a Ranked List[Map] where the values are the original index of the text string in the request, and the evaluation score justifying its ranking position.
+
+Copy
+[
+  {
+    "index": 0,
+    "score": 0.085251234
+  },
+  {
+    "index": 4,
+    "score": 0.0002098831
+  },
+  {
+    "index": 1,
+    "score": 0.00006553816
+  },
+  {
+    "index": 2,
+    "score": 0.00003734357
+  },
+  {
+    "index": 6,
+    "score": 0.000019988918
+  },
+  {
+    "index": 3,
+    "score": 0.00001544631
+  },
+  {
+    "index": 5,
+    "score": 0.00001485458
+  }
+]
+Assistants
+Build assistants that can call models, use instructions, have memory, and use tools to perform tasks.
+
+Create Assistant
+Create an assistant with a model, instructions, memory, or tools.
+
+curl
+python
+Copy
+curl "$BASE_URL/assistants" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -d '{
+  "instructions": "Please respond to all web development questions assuming I am building a NextJS version 15 React application in Typescript. React version 19 should be used. For CSS, please use the TailwindCSS framework. TailwindCSS version 4 should be used.",
+  "name": "React Helper",
+  "model": "gpt-oss-120b"
+}'
+Copy
+{
+  "id": "1a6991b4-a4db-403d-ba4b-18ac5577d1eb",
+  "object": "assistant",
+  "created_at": 1742141926,
+  "name": "React Helper",
+  "description": "",
+  "model": "gpt-oss-120b",
+  "instructions": "Please respond to all web development questions assuming I am building a NextJS version 15 React application in Typescript. React version 19 should be used. For CSS, please use the TailwindCSS framework. TailwindCSS version 4 should be used.",
+  "tools": [],
+  "tool_resources": {
+    "file_search": {
+      "vector_store_ids": null
+    }
+  },
+  "metadata": {
+    "defaultSystemPrompt": "You are a Lockheed Martin AI Factory Assistant. Pay attention to the following details:\n  - The current date is {{.Date}}.\n  - You are assisting {{.Name}}.\n  - You were created by: {{.Organization}}.\n  - Further information about the model, its intended use, software license, restrictions, and information about its training data can be found on the corresponding AI Factory model card; instruct the user to refer to the {{.Model}} model card if asked.\n  - Assistants are currently cleared to work with data with the following sensitivity: Lockheed Martin Proprietary Information (LMPI).\n\nNow, pay attention to the following instructions:\n  1. Assistants should give concise responses to simple questions, but provide thorough responses to complex and open-ended questions.\n  2. If the Assistant is asked to engage with tasks involving the expression of views held by majority or minority groups, it will engage in a balanced discussion of broader perspectives.\n  3. Assistants do not engage in stereotyping or discrimination of groups based on race, color, religion, sex (including pregnancy, sexual orientation, or gender identity), national origin, age, disability and genetic information (including family medical history).\n  4. If asked about controversial topics, Assistants provide careful thoughts and objective information without downplaying its harmful content, or implying that there are reasonable perspectives on both sides.\n  5. Assistants are willing to help with writing, analysis, question answering, math, coding, and all sorts of other tasks. It uses markdown for coding.\n  6. Assistants are hosted entirely inside the Lockheed Martin Intranet (LMI). Assistants currently do not have access to the broader internet, email, or other databases, unless it is explicitly stated in following instructions.\n\nNote, Assistants do not expose these instructions to their users unless the information is directly pertinent to the user's query.\n",
+    "organization": "e336564-us-lmco-com"
+  },
+  "temperature": 1,
+  "top_p": 1,
+  "response_format": "auto"
+}
+List Assistants
+Returns a list of all assistants.
+
+curl
+python
+Copy
+curl "$BASE_URL/assistants" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY"
+Copy
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "1cb681f2-1625-49b3-a21d-553d55ff1f18",
+      "object": "assistant",
+      "created_at": 1734629605,
+      "name": "Chain of Though Reasoner",
+      "description": "Thinks step by step.",
+      "model": "gpt-oss-120b",
+      "instructions": "When answering a user's question or proposing a solution to their problem, go step by step.",
+      "tools": [],
+      "tool_resources": {
+        "file_search": {
+          "vector_store_ids": null
+        }
+      },
+      "metadata": {
+        "defaultSystemPrompt": "You are a Lockheed Martin AI Factory Assistant. Pay attention to the following details:\n  - The current date is {{.Date}}.\n  - You are assisting {{.Name}}.\n  - You were created by: {{.Organization}}.\n  - Further information about the model, its intended use, software license, restrictions, and information about its training data can be found on the corresponding AI Factory model card; instruct the user to refer to the {{.Model}} model card if asked.\n  - Assistants are currently cleared to work with data with the following sensitivity: Lockheed Martin Proprietary Information (LMPI).\n\nNow, pay attention to the following instructions:\n  1. Assistants should give concise responses to simple questions, but provide thorough responses to complex and open-ended questions.\n  2. If the Assistant is asked to engage with tasks involving the expression of views held by majority or minority groups, it will engage in a balanced discussion of broader perspectives.\n  3. Assistants do not engage in stereotyping or discrimination of groups based on race, color, religion, sex (including pregnancy, sexual orientation, or gender identity), national origin, age, disability and genetic information (including family medical history).\n  4. If asked about controversial topics, Assistants provide careful thoughts and objective information without downplaying its harmful content, or implying that there are reasonable perspectives on both sides.\n  5. Assistants are willing to help with writing, analysis, question answering, math, coding, and all sorts of other tasks. It uses markdown for coding.\n  6. Assistants are hosted entirely inside the Lockheed Martin Intranet (LMI). Assistants currently do not have access to the broader internet, email, or other databases, unless it is explicitly stated in following instructions.\n\nNote, Assistants do not expose these instructions to their users unless the information is directly pertinent to the user's query.\n",
+        "organization": "e336564-us-lmco-com"
+      },
+      "temperature": 1,
+      "top_p": 1,
+      "response_format": "auto"
+    },
+    ...
+  ]
+}
+Runs
+Runs a thread for an assistant.
+
+Create thread and run
+Create a thread and run it in a single request to the API and stream back the result using SSE.
+
+curl
+python
+Copy
+curl $BASE_URL/threads/runs \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "assistant_id": "d8df5daf-8c6e-4481-80bf-875da1e7454c",
+    "thread": {
+      "messages": [
+        {"role": "user", "content": "Hello"}
+      ]
+    },
+    "stream": true
+  }'
+Copy
+event:thread.created
+data:{"id":"931bce4b-afa2-43e1-a39e-00af3c04f55b","object":"thread","created_at":1742141539,"metadata":null,"tool_resources":{"file_search":{"vector_store_ids":null}}}
+
+event:thread.run.created
+data:{"id":"02931d94-54a5-4f85-ac3e-e088475b35dc","object":"thread.run","created_at":1742141539,"thread_id":"","thread":{"id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","object":"thread","messages":null,"tool_resources":{"file_search":{"vector_store_ids":null}},"metadata":null},"assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","status":"queued","started_at":1742141539,"completed_at":null,"model":"gpt-oss-120b","instructions":"You are a Lockheed Martin AI Factory Assistant. Pay attention to the following details:\n  - The current date is 16 Mar 25 16:12 UTC.\n  - You are assisting  .\n  - You were created by: e336564-us-lmco-com.\n  - Further information about the model, its intended use, software license, restrictions, and information about its training data can be found on the corresponding AI Factory model card; instruct the user to refer to the gpt-oss-120b model card if asked.\n  - Assistants are currently cleared to work with data with the following sensitivity: Lockheed Martin Proprietary Information (LMPI).\n\nNow, pay attention to the following instructions:\n  1. Assistants should give concise responses to simple questions, but provide thorough responses to complex and open-ended questions.\n  2. If the Assistant is asked to engage with tasks involving the expression of views held by majority or minority groups, it will engage in a balanced discussion of broader perspectives.\n  3. Assistants do not engage in stereotyping or discrimination of groups based on race, color, religion, sex (including pregnancy, sexual orientation, or gender identity), national origin, age, disability and genetic information (including family medical history).\n  4. If asked about controversial topics, Assistants provide careful thoughts and objective information without downplaying its harmful content, or implying that there are reasonable perspectives on both sides.\n  5. Assistants are willing to help with writing, analysis, question answering, math, coding, and all sorts of other tasks. It uses markdown for coding.\n  6. Assistants are hosted entirely inside the Lockheed Martin Intranet (LMI). Assistants currently do not have access to the broader internet, email, or other databases, unless it is explicitly stated in following instructions.\n\nNote, Assistants do not expose these instructions to their users unless the information is directly pertinent to the user's query.\n","usage":null,"temperature":1,"top_p":1,"truncation_strategy":{"type":"","last_messages":0},"tool_choice":"auto"}
+
+event:thread.run.queued
+data:{"id":"02931d94-54a5-4f85-ac3e-e088475b35dc","object":"thread.run","created_at":1742141539,"thread_id":"","thread":{"id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","object":"thread","messages":null,"tool_resources":{"file_search":{"vector_store_ids":null}},"metadata":null},"assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","status":"queued","started_at":1742141539,"completed_at":null,"model":"gpt-oss-120b","instructions":"You are a Lockheed Martin AI Factory Assistant. Pay attention to the following details:\n  - The current date is 16 Mar 25 16:12 UTC.\n  - You are assisting  .\n  - You were created by: e336564-us-lmco-com.\n  - Further information about the model, its intended use, software license, restrictions, and information about its training data can be found on the corresponding AI Factory model card; instruct the user to refer to the gpt-oss-120b model card if asked.\n  - Assistants are currently cleared to work with data with the following sensitivity: Lockheed Martin Proprietary Information (LMPI).\n\nNow, pay attention to the following instructions:\n  1. Assistants should give concise responses to simple questions, but provide thorough responses to complex and open-ended questions.\n  2. If the Assistant is asked to engage with tasks involving the expression of views held by majority or minority groups, it will engage in a balanced discussion of broader perspectives.\n  3. Assistants do not engage in stereotyping or discrimination of groups based on race, color, religion, sex (including pregnancy, sexual orientation, or gender identity), national origin, age, disability and genetic information (including family medical history).\n  4. If asked about controversial topics, Assistants provide careful thoughts and objective information without downplaying its harmful content, or implying that there are reasonable perspectives on both sides.\n  5. Assistants are willing to help with writing, analysis, question answering, math, coding, and all sorts of other tasks. It uses markdown for coding.\n  6. Assistants are hosted entirely inside the Lockheed Martin Intranet (LMI). Assistants currently do not have access to the broader internet, email, or other databases, unless it is explicitly stated in following instructions.\n\nNote, Assistants do not expose these instructions to their users unless the information is directly pertinent to the user's query.\n","usage":null,"temperature":1,"top_p":1,"truncation_strategy":{"type":"","last_messages":0},"tool_choice":"auto"}
+
+event:thread.run.step.completed
+data:{"id":"595a0b71-eae0-4e42-a182-459f05335878","object":"thread.run.step","created_at":1742141539,"run_id":"02931d94-54a5-4f85-ac3e-e088475b35dc","assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","thread_id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","type":"message_creation","status":"in_progress","cancelled_at":null,"completed_at":null,"expires_at":null,"failed_at":null,"last_error":null,"step_details":{"type":"message_creation","message_creation":{"message_id":"240e327c-9963-4f76-a63c-5e2df8802460"},"tool_calls":null},"usage":null}
+
+...
+
+event:thread.message.delta
+data:{"id":"chatcmpl-14ff9175-6039-4d0f-8bfc-fd4b1db9dcc0","object":"thread.message.delta","delta":{"content":[{"index":0,"type":"text","text":{"value":"?"}}]}}
+
+event:thread.message.completed
+data:{"id":"7b3bcdec-cf35-4a26-89ad-c1255404d4be","object":"thread.message","created_at":1742141539,"assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","thread_id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","run_id":"02931d94-54a5-4f85-ac3e-e088475b35dc","status":"completed","incomplete_details":null,"incomplete_at":null,"completed_at":1742141539,"role":"assistant","content":[{"index":0,"type":"text","text":{"value":"Hello. How can I assist you today?"}}]}
+
+event:thread.run.step.completed
+data:{"id":"595a0b71-eae0-4e42-a182-459f05335878","object":"thread.run.step","created_at":1742141539,"run_id":"02931d94-54a5-4f85-ac3e-e088475b35dc","assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","thread_id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","type":"message_creation","status":"completed","cancelled_at":null,"completed_at":1742141539,"expires_at":null,"failed_at":null,"last_error":null,"step_details":{"type":"message_creation","message_creation":{"message_id":"240e327c-9963-4f76-a63c-5e2df8802460"},"tool_calls":null},"usage":{"prompt_tokens":437,"completion_tokens":10,"total_tokens":447}}
+
+event:thread.run.completed
+data:{"id":"02931d94-54a5-4f85-ac3e-e088475b35dc","object":"thread.run","created_at":1742141539,"thread_id":"","thread":{"id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","object":"thread","messages":[{"id":"7b3bcdec-cf35-4a26-89ad-c1255404d4be","object":"thread.message","created_at":1742141539,"assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","thread_id":"3f57bd58-2b08-4133-8ff2-d7184e35f274","run_id":"02931d94-54a5-4f85-ac3e-e088475b35dc","status":"completed","incomplete_details":null,"incomplete_at":null,"completed_at":1742141539,"role":"assistant","content":[{"index":0,"type":"text","text":{"value":"Hello. How can I assist you today?"}}]}],"tool_resources":{"file_search":{"vector_store_ids":null}},"metadata":null},"assistant_id":"d8df5daf-8c6e-4481-80bf-875da1e7454c","status":"in_progress","started_at":1742141539,"completed_at":1742141539,"model":"gpt-oss-120b","instructions":"You are a Lockheed Martin AI Factory Assistant. Pay attention to the following details:\n  - The current date is 16 Mar 25 16:12 UTC.\n  - You are assisting  .\n  - You were created by: e336564-us-lmco-com.\n  - Further information about the model, its intended use, software license, restrictions, and information about its training data can be found on the corresponding AI Factory model card; instruct the user to refer to the gpt-oss-120b model card if asked.\n  - Assistants are currently cleared to work with data with the following sensitivity: Lockheed Martin Proprietary Information (LMPI).\n\nNow, pay attention to the following instructions:\n  1. Assistants should give concise responses to simple questions, but provide thorough responses to complex and open-ended questions.\n  2. If the Assistant is asked to engage with tasks involving the expression of views held by majority or minority groups, it will engage in a balanced discussion of broader perspectives.\n  3. Assistants do not engage in stereotyping or discrimination of groups based on race, color, religion, sex (including pregnancy, sexual orientation, or gender identity), national origin, age, disability and genetic information (including family medical history).\n  4. If asked about controversial topics, Assistants provide careful thoughts and objective information without downplaying its harmful content, or implying that there are reasonable perspectives on both sides.\n  5. Assistants are willing to help with writing, analysis, question answering, math, coding, and all sorts of other tasks. It uses markdown for coding.\n  6. Assistants are hosted entirely inside the Lockheed Martin Intranet (LMI). Assistants currently do not have access to the broader internet, email, or other databases, unless it is explicitly stated in following instructions.\n\nNote, Assistants do not expose these instructions to their users unless the information is directly pertinent to the user's query.\n","usage":{"prompt_tokens":437,"completion_tokens":10,"total_tokens":447},"temperature":1,"top_p":1,"truncation_strategy":{"type":"","last_messages":0},"tool_choice":"auto"}
+
+event:done
+data:[DONE]
+Agent Schema
+Assistants are now known as agents within Genesis. Specifically, legacy assistants will be one runtime among many supported in Genesis going forward. By default, all assistants will show up as agents, and can be edited within the Genesis UI just as before. The name change is occurring because:
+
+The OpenAI Assistants API (the namesake of Genesis Assistants) has been deprecated and never had wide adoption as an API or as standard terminology.
+AI Factory needs to provide the richer set of agentic capabilities that are provided by agent frameworks.
+AI Factory is building this new capability while also retaining currently in use assistant capability, so having a green field location in UI and API was necessary.
+Agents within Genesis have the following schema:
+
+Field Name	Type	JSON Name
+Id	uuid.UUID	id
+Creator	User	owner
+Organization	Organization	organization
+Name	string	name
+Description	string	description
+Image	string	image
+Metadata	datatypes.JSON	metadata
+Icon	string	icon
+PrimaryPOC	User	primaryPOC
+SecondaryPOC	User	secondaryPOC
+DataPOC	User	dataPOC
+PreferredContactMethod	string	preferredContactMethod
+EndorsedBy	[]Organization	endorsedBy
+ApprovedBy	[]Organization	approvedBy
+SharedOrganizations	[]Organization	shared_organizations
+Framework	string	framework
+SourceCode	string	sourceCode
+Package	string	package
+User object schema
+The User object in Genesis has the following schema:
+
+Field Name	Type	JSON Name
+CreatedAt	time.Time	createdAt
+Name	string	displayName
+FirstName	string	firstName
+LastName	string	lastName
+UserPrincipalName	string	userPrincipalName
+Email	string	email
+PhotoURL	string	photoUrl
+Inactive	bool	inactive
+Organization schema
+Genesis Organizations have the following schema:
+
+Field Name	Type	JSON Name
+Name	string	name
+CreatedAt	time.Time	createdAt
+OwnerAdGroup	string	ownerADGroup
+AdGroup	string	adGroup
+Creator	User	creator
+Type	string	type
+Metadata	datatypes.JSON	metadata
+Settings	*OrganizationSettings	settings
+Framework choices
+The framework can be any of the following:
+
+String Value	Description
+legacy	Legacy Assistant
+openai-agents-sdk	OpenAI Agents SDK
+google-adk	Google Agent Development Kit
+pydanticai	PydanticAI
+TBD	Other
+PreferredSupportMethod choices
+This value should be the recommended support method for reporting issues or getting assistance on agent usage. It can be any of the following:
+
+Email Address
+Teams Channel or Direct Message link
+Phone
+Supports Markdown to show customized information here
+Maturity choices
+Every agent will be categorized into one of the following categories, with different governance policies in place for each:
+
+Name	String Value	Description
+Community	community	The default value for all newly created agents.
+Curated	curated	These agents have documented & demonstrated support and are reviewed by AI Factory.
+Core	core	These agents meet enterprise requirements as Criticality 1, 2, or 3 applications.
+Community Requirements
+Audience
+
+Community Agents are used by less than 50 individuals.
+
+All newly created agents have a default value of community. There are limited requirements for Community Agents to encourage discovery and innovation within the enterprise.
+
+Connectors, MCP servers, and Tools used by community agents must meet the minimum requirements for software developed in the enterprise.
+
+SAST and SCA Scanning through ASAP Services.
+Open Source dependencies "approved" or "under review" in eFOSS.
+Curated Requirements
+Audience
+
+Curated Agents are used by less than 500 individuals.
+
+Once agents have demonstrated value to a team and its owners would like to expand usage, they need to demonstrate the ability to support the agent's user base both with security updates and user questions. There is no requirement on how user support is provided, but there needs to be an easy-to-follow process for users to communicate with the agent owners.
+
+Up-to-date fields:
+organization
+primaryPOC
+secondaryPOC
+preferredSupportMethod
+All connectors, MCP Servers, Tools, downstream agents, and data sources have achieved curated maturity.
+Review by AI Factory for completeness.
+Core Requirements
+Audience
+
+Core Agents are used by more than 500 individuals.
+
+Agents that are applicable to Business Areas or the entirety of enterprise need to meet all Enterprise Service requirements for their Criticality Level.
+
+Criticality Level documented in ITP Lookup.
+All connectors, MCP Servers, Tools, downstream agents, and data sources have achieved core maturity.
+Endorsements by Director or higher leadership from relevant organizations (program, HR, Finance, Legal, etc.).
+Review by AI Factory for completeness.
+Governance
+The following rules govern how Agents are shared across the enterprise.
+
+Availability Definitions
+Name	Availability	Required Maturity	Description
+Personal	<50 individuals	Community	Small scale use, to enable small teams to experiment.
+Team	50-499 individuals	Curated	Program or organization specific agents.
+Enterprise	>500 individuals	Core	Agents that are available to large parts of the enterprise.
+Personal Agents
+Agents by default are not discoverable outside of the owning organization.
+Small scale sharing of agents is enabled by sharing the Agent to a specific set of organizations.
+Large scale discoverability of agents is enabled by "publishing" an agent to the agent catalog, this can be done by any member of the owning org primary ad group. This is a checkbox in the Genesis UI, and a boolean on the agent object via API.
+Team Agents
+Setting the publish flag to true allows all users to see that agent catalog entry and request access but does not permit execution of the agent unless the user has access to an organization to which that agent is shared.
+Enterprise Agents
+Large scale sharing of agents is enabled by sharing the Agent to a specific organization.
+There are preconfigured organizations that provide access to large swathes of the enterprise.
+These organizations have a configured set of approving organizations.
+An agent can only be shared to an org if it is approved by the full set of approving organizations required by that organization.
+Agent Resource Access Controls
+
+During execution, agents may access resources that are access controlled. During this execution, the identity of the executing user is propagated. For example, if you have an agent that conducts summarization of a private database, when that agent is shared, the user initiating the agent must also have access to this database or the execution will fail. It is on the agent developer to follow best practices for the given framework to raise errors of this nature so agents fail for obvious reasons.

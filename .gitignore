@@ -34,6 +34,7 @@ env/
 *.swo
 *~
 .DS_Store
+.windsurf/
 
 # Testing
 .pytest_cache/
