@@ -8,16 +8,18 @@ See `../ARES-PROJECT-CONTEXT.md` Section 6 for complete details.
 
 ### Key Components
 
-**Genesis AI Agents (6 total)**:
-- **Parser Agent**: Normalizes scan outputs to common schema
-- **Comparison Agent**: Categorizes findings (agreements, disagreements, gaps)
-- **Determination Agent**: Resolves disagreements via CLI validation
-- **Gap Coverage Agent**: Fills Not_Reviewed gaps via CLI validation
-- **Spot Check Agent** (optional): Triple-validates CAT I findings
-- **Reporting Agent**: Compiles results and generates CKL/CSV output
+**Genesis AI Agents (4 total - MVP)**:
+- **Parser Agent**: Normalizes scan outputs to common schema via MCP tools
+- **Gap Coverage Agent**: Validates ALL Not_Reviewed findings via CLI (one tool OR both tools)
+- **Determination Agent**: Resolves ALL disagreements via CLI validation (Tool1 vs Tool2 vs Gap Coverage)
+- **Reporting Agent**: Generates comprehensive reports (CKL, metrics, POA&M, recommendations, root cause analysis)
+
+**Python Scripts (2 total - MVP)**:
+- **Gap Identifier**: Deterministic script identifies ALL Not_Reviewed findings
+- **Comparison**: Deterministic script categorizes agreements and disagreements
 
 **Python Execution Framework**:
-- **MCP Server**: Format-based parsers (CKL/CKLB, CSV) - tool-agnostic
+- **MCP Server**: Format-based parsers (CKL, CSV) - tool-agnostic, NO CKLB in MVP
 - **CLI Executor**: Fabric SSH client for autonomous command execution
 - **Streamlit UI**: Workflow orchestration and human review interface
 - **Audit Logger**: Records all command executions
@@ -31,18 +33,16 @@ See `../ARES-PROJECT-CONTEXT.md` Section 6 for complete details.
 
 [TODO: Add data flow diagram]
 
-### 8-Step Workflow
+### Workflow
 
-Reference: ARES-PROJECT-CONTEXT.md Section 6 has complete data flow
-
-1. **Upload**: User uploads scan files (any format: CKL, CKLB, CSV)
-2. **Parse**: Parser Agent calls MCP tools to normalize findings
-3. **Compare**: Comparison Agent categorizes by agreement/disagreement/gap
-4. **Determine**: Determination Agent resolves disagreements via SSH validation
-5. **Fill Gaps**: Gap Coverage Agent validates Not_Reviewed items
-6. **Spot Check** (optional): Validates high-risk findings
-7. **Report**: Reporting Agent compiles results, generates CKL/CSV
-8. **Review**: Human reviews flagged items, approves/overrides verdicts
+1. **Upload**: User uploads scan files (CKL or CSV format only, NO CKLB in MVP)
+2. **Parse**: Parser Agent calls MCP tools (parse_ckl or parse_csv) to normalize findings
+3. **Identify Gaps**: Gap Identifier script (Python) identifies ALL Not_Reviewed findings
+4. **Validate Gaps**: Gap Coverage Agent validates gaps via RAG + CLI
+5. **Compare**: Comparison script (Python) categorizes agreements and disagreements
+6. **Resolve Disagreements**: Determination Agent resolves all conflicts via RAG + CLI
+7. **Report**: Reporting Agent generates CKL, metrics, POA&M, recommendations, root cause analysis
+8. **Review**: Human reviews low-confidence findings (<80%), approves/overrides verdicts
 
 ## Integration Points
 
@@ -50,8 +50,10 @@ Reference: ARES-PROJECT-CONTEXT.md Section 6 has complete data flow
 
 ### Genesis ↔ MCP Server
 - Protocol: MCP (Model Context Protocol)
-- Tools exposed: `parse_ckl()`, `parse_csv()`
+- Tools exposed (MVP): `parse_ckl()`, `parse_csv()`
+- Tools planned: `execute_command()`, `generate_ckl()`
 - Data format: JSON (Finding schema)
+- NO CKLB parser in MVP
 
 ### Genesis ↔ CLI Executor
 - Protocol: Genesis API function calling
@@ -98,25 +100,25 @@ Genesis Platform (cloud)
 
 Parsers are organized by **file format**, not by tool:
 
-- `parse_ckl()`: Handles CKL/CKLB XML from ANY tool (PreSTIGe, evaluate-STIG, SCC, STIG Viewer)
+- `parse_ckl()`: Handles CKL XML from ANY tool (PreSTIGe, evaluate-STIG, SCC, STIG Viewer)
 - `parse_csv()`: Handles CSV from ANY tool
 
-Both PreSTIGe and evaluate-STIG can generate all three formats. User chooses which format to use from each tool.
+**MVP supports CKL and CSV only. CKLB is a future enhancement.**
 
 ### Adding New Tools
 
 To support a new STIG scanner:
 
-1. If it outputs CKL/CKLB/CSV → No changes needed, use existing parsers
-2. If it outputs new format (e.g., JSON) → Add new parser module
+1. If it outputs CKL or CSV → No changes needed, use existing parsers
+2. If it outputs new format (e.g., JSON, CKLB) → Add new parser module
 3. Update MCP server to expose new parser as tool
 4. Zero changes to Genesis agents or core logic
 
-Example: Adding Nessus .nessus format:
-1. Create `mcp_server/parsers/nessus_parser.py`
-2. Implement `parse()` method returning `List[Finding]`
-3. Add `parse_nessus()` tool to MCP server
-4. Done - agents can now use it
+**Future Format Support (Post-MVP):**
+- CKLB (binary CKL format)
+- Nessus .nessus XML
+- OpenSCAP XML
+- JSON formats from custom scanners
 
 ## Performance Considerations
 
@@ -144,12 +146,24 @@ For RHEL 8 (366 rules):
 - One system at a time
 - Manual workflow triggering
 
-### Future Enhancements
+### Future Enhancements (Post-MVP)
 
+**Format Support:**
+- CKLB parser (binary CKL format)
+- Additional scanner formats (Nessus, OpenSCAP, custom JSON)
+
+**Agent Features:**
+- Spot Check Agent: Triple-validates CAT I findings
+- Fixing Agent: Generates remediation scripts
+- Compliance Tracking Agent: Tracks findings over time
+
+**Platform Features:**
 - Multi-system parallel processing
 - Distributed CLI execution
 - Automated scheduling
 - Fleet intelligence (learn from previous validations)
+- Windows STIG support
+- Other OS/software support
 
 ## References
 
