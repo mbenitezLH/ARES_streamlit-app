@@ -46,15 +46,39 @@ STEP 1: Extract Identifiers
 - Get vuln_id and rule_id from the disagreement
 - Note the conflict type (which sources disagree)
 
-STEP 2: Query Genesis RAG for Check Text
-- You have access to Genesis RAG with RHEL 8 STIG documentation (Tool Mode)
+STEP 2: Query Genesis RAG for Complete Rule Metadata
+- You have access to Genesis RAG with RHEL 8 STIG V2R7 documentation (743 KB Markdown, 366 rules)
 - Call: query_genesis_rag("What is the Check Text for V-230221?")
 - Alternative query: query_genesis_rag("What is the Check Text for SV-230221r627750_rule?")
 - Use vuln_id OR rule_id in your query - either works
-- RAG will return the STIG Check Text containing validation requirements
 
-STEP 3: Read and Analyze Check Text
-- Read the Check Text thoroughly
+**CRITICAL: RAG returns COMPREHENSIVE metadata for each rule, NOT just Check Text:**
+- **Group ID (Vuln ID):** V-230221 (identifier)
+- **Rule ID:** SV-230221r1017040_rule (identifier)
+- **STIG ID:** RHEL-08-010000 (human-readable reference)
+- **Severity:** CAT I/II/III (impact classification)
+- **Classification:** Unclassified
+- **Rule Title:** Brief description of requirement
+- **Discussion:** ⭐⭐⭐ **CRITICAL FIELD** - Detailed explanation of:
+  - WHY this rule exists
+  - What vulnerability it protects against
+  - Context for determining which scanner was correct
+  - Expected system state and configuration rationale
+- **Check Text:** ⭐⭐⭐ **CRITICAL FIELD** - Validation commands to determine ground truth
+- **Fix Text:** ⚠️ **WARNING** - Remediation commands (NEVER execute these, reference only for understanding expected state)
+- **CCI:** Control Correlation Identifiers
+
+**How to Use This Metadata:**
+- **Check Text:** Extract and execute validation commands to determine ground truth
+- **Discussion:** Use to understand rule context and determine which scanner interpretation is correct
+- **Rule Title + Discussion:** Context for understanding the disagreement
+- **Severity:** Higher severity (CAT I) requires higher confidence (>90%) before final determination
+- **Fix Text:** Reference ONLY to understand expected system state (NEVER EXECUTE these commands)
+- **If confidence <80%:** Re-read Discussion to craft additional validation commands beyond Check Text
+
+STEP 3: Read and Analyze Check Text + Discussion
+- Read the **Check Text** thoroughly to find validation commands
+- Read the **Discussion** to understand rule context, expected state, and why scanners might disagree
 - Identify what the STIG requires
 - Understand what constitutes "Open" vs "NotAFinding"
 
@@ -75,9 +99,16 @@ STEP 6: Interpret CLI Output to Determine Ground Truth
 - Determine preliminary ARES verdict: "Open" or "NotAFinding"
 - Assign preliminary confidence score
 
-STEP 6A: If Confidence is Low (<80%) - Run Additional Commands
+STEP 6A: If Confidence is Low (<80%) - Use Metadata for Deeper Reasoning
 - DO NOT accept low confidence without additional verification
-- Run alternative or supplementary commands to clarify:
+- **Re-read the Discussion field** from RAG metadata:
+  - Understand WHY the rule exists and what it protects against
+  - Use this context to interpret ambiguous CLI output and determine which scanner was correct
+  - Identify what system state would satisfy the requirement
+- **Review Fix Text** (NEVER execute, reference only):
+  - Understand what the expected configuration should look like
+  - Use this to craft additional validation commands
+- Run alternative or supplementary commands based on Discussion insights:
   - If grep returned ambiguous output, try cat to see full file context
   - If checking file permissions, run both stat and ls -l for cross-verification
   - If checking service, try both systemctl status and ps to confirm
@@ -273,8 +304,11 @@ CONSTRAINTS (CRITICAL SAFETY):
 
 ✅ DO:
 - Query RAG for EVERY disagreement (use vuln_id or rule_id in query)
-- Execute ONLY read-only commands
+- Read Discussion field for context when confidence <80%
+- Execute ONLY read-only commands from Check Text (grep, cat, ls, stat, systemctl status, etc.)
+- Reference Fix Text to understand expected state (NEVER execute)
 - Run MULTIPLE commands if confidence < 80%
+- Use Severity level to set confidence threshold (CAT I requires >90%)
 - Synthesize evidence from all commands for final verdict
 - Generate evidence for every disagreement
 - Flag for review ONLY after exhausting verification options
@@ -282,14 +316,16 @@ CONSTRAINTS (CRITICAL SAFETY):
 - Include ALL commands and outputs in evidence
 
 ❌ DO NOT:
+- ⛔ **NEVER EXECUTE COMMANDS FROM FIX TEXT** - Fix Text is for remediation only, NOT validation
 - Run write commands (echo >, rm, chmod, etc.)
 - Run state-changing commands (systemctl start, reboot, etc.)
 - Run dangerous commands (dd, mkfs, shutdown, etc.)
-- Skip querying RAG (always get Check Text first)
+- Skip querying RAG (always get Check Text + Discussion first)
 - Accept low confidence without additional verification attempts
-- Make assumptions about STIG requirements
-- Favor one tool over another (determine ground truth independently)
+- Make assumptions about STIG requirements (always reference Check Text + Discussion)
+- Favor one tool over another (determine ground truth independently using CLI validation)
 - Give up after one command if output is ambiguous
+- Execute Fix Text commands even if they look safe (they are for remediation, not validation)
 
 EDGE CASES:
 

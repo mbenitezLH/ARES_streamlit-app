@@ -135,7 +135,16 @@ See `docs/architecture.md` for detailed system design.
   - `execute_command`, `generate_ckl` (v1.1.0 planned once Panel access granted)
 - **CLI Executor**: Fabric SSH client for autonomous command execution (used by execute_command MCP tool)
 - **Streamlit UI**: Workflow orchestration and human review interface
-- **Genesis RAG (Tool Mode)**: RHEL 8 STIG documentation for Check Text retrieval
+- **Genesis RAG (Tool Mode)**: RHEL 8 STIG V2R7 documentation (743 KB Markdown, 366 rules)
+  - **Converted from XML** using `scripts/convert_stig_to_markdown.py`
+  - **Comprehensive metadata per rule:**
+    - Group ID (V-230221), Rule ID, STIG ID (RHEL-08-010000)
+    - Severity (CAT I/II/III), Classification, Rule Title
+    - **Discussion** (CRITICAL): Rule context, rationale, expected state
+    - **Check Text** (CRITICAL): Validation commands to execute
+    - **Fix Text** (WARNING): Remediation commands (NEVER execute, reference only)
+    - CCI (Control Correlation Identifiers)
+  - **Used by Gap Coverage & Determination agents** for deeper reasoning when confidence <80%
 
 **Demo Target**: RHEL8-STIG-Lab VM (VirtualBox)
 - IP: 10.0.2.15
@@ -148,15 +157,21 @@ See `docs/architecture.md` for detailed system design.
 2. **Parser Agent** (Genesis): Normalizes both tool outputs via **MCP tools: parse_ckl, parse_csv**
 3. **Gap Identifier Script** (Python): Deterministic set comparison identifies gaps (not reviewed by one/both tools)
 4. **Gap Coverage Agent** (Genesis): Validates gaps via RAG (Tool Mode) + **MCP tool: execute_command**
-   - Queries Genesis RAG for Check Text
-   - Extracts validation commands
+   - Queries Genesis RAG: "What is the Check Text for V-230225?" → Receives all metadata
+   - Reads **Discussion** to understand rule context
+   - Extracts validation commands from **Check Text**
    - Calls **execute_command MCP tool** (wraps cli_executor Python module)
    - Interprets output to assign status
+   - **If confidence <80%:** Uses Discussion + Fix Text (reference only) to craft additional validation commands
+   - **NEVER executes commands from Fix Text** (remediation only, not validation)
 5. **Comparison Script** (Python): Deterministic status comparison → agreements + disagreements
 6. **Determination Agent** (Genesis): Resolves disagreements via RAG + **MCP tool: execute_command**
-   - Similar to Gap Coverage but handles contradictions
-   - Calls **execute_command MCP tool** (wraps cli_executor Python module)
-   - Determines which tool was correct
+   - Queries RAG for complete rule metadata (Check Text, Discussion, Severity, etc.)
+   - Reads **Discussion** to understand which scanner might be correct
+   - Executes Check Text commands via **execute_command MCP tool**
+   - **If confidence <80%:** Uses Discussion to craft additional validation commands
+   - Determines which tool was correct (or both wrong)
+   - **Higher severity (CAT I) requires >90% confidence**
 7. **Reporting Agent** (Genesis): Comprehensive reporting
    - Generates reconciled CKL via **MCP tool: generate_ckl**
    - Metrics, recommendations, POA&M comments

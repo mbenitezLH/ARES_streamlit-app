@@ -100,9 +100,28 @@ This document provides the complete configuration specifications for all Genesis
 
 #### RAG Configuration
 - **Mode:** **Tool Mode** ✅
-- **Vector Store:** RHEL 8 STIG V2R7 (converted to Markdown)
-- **Purpose:** Agent queries RAG to retrieve Check Text for specific vuln_ids
+- **Vector Store:** RHEL 8 STIG V2R7 (converted to Markdown, 743 KB, 366 rules)
+- **Purpose:** Agent queries RAG to retrieve comprehensive rule metadata for validation
 - **Query Pattern:** Agent extracts vuln_id/rule_id from gap, queries: "What is the Check Text for V-230225?"
+
+**Available Fields per Rule (from RAG):**
+- **Group ID (Vuln ID):** V-230221 - Primary identifier for querying
+- **Rule ID:** SV-230221r1017040_rule - Alternate identifier
+- **STIG ID:** RHEL-08-010000 - Human-readable rule reference
+- **Severity:** CAT I/II/III - Impact classification
+- **Classification:** Unclassified - Security classification
+- **Rule Title:** Brief description of requirement
+- **Discussion:** **CRITICAL** - Detailed vulnerability explanation, context, rationale
+- **Check Text:** **CRITICAL** - Validation commands to execute
+- **Fix Text:** **WARNING** - Remediation commands (NEVER execute these)
+- **CCI:** Control Correlation Identifiers
+
+**How to Use Metadata for Deeper Reasoning:**
+- **Discussion:** Use to understand WHY the rule exists, what it protects against
+- **Rule Title + Discussion:** Context for interpreting ambiguous CLI output
+- **Severity:** Higher severity (CAT I) may require >90% confidence before marking as Pass
+- **Fix Text:** Reference ONLY for understanding expected system state (NEVER execute)
+- **If confidence <80%:** Use Discussion to craft additional validation commands beyond Check Text
 
 **Why Tool Mode:**
 - Agent crafts precise queries for specific rules
@@ -118,14 +137,31 @@ This document provides the complete configuration specifications for all Genesis
 For each gap:
 1. Extract vuln_id or rule_id from input JSON
 2. Query RAG: "What is the Check Text for V-230225?"
-3. Extract validation command from Check Text
-4. Execute command via execute_command tool
-5. Interpret output:
-   - If 100% clear → assign status (high confidence)
-   - If ambiguous → try command variations (medium confidence)
-   - If still unclear → flag for human review (low confidence)
-6. Return validated finding with evidence
+   → Receives: Check Text, Discussion, Rule Title, Severity, Fix Text, etc.
+3. Read Discussion to understand rule context and expected system state
+4. Extract validation command from Check Text
+5. Execute command via execute_command tool
+6. Interpret output:
+   - If confidence ≥80% → assign status (Pass/Fail/Not_Applicable)
+   - If confidence <80%:
+     a. Re-read Discussion for additional context
+     b. Review Fix Text (NEVER execute) to understand expected config
+     c. Craft additional validation commands based on Discussion
+     d. Execute additional commands via execute_command
+     e. Re-evaluate confidence
+   - If still <80% → flag for human review (low confidence)
+7. Return validated finding with:
+   - Status (Pass/Fail/Not_Applicable/Not_Reviewed)
+   - Confidence score (0-100)
+   - Evidence (command outputs)
+   - Commands executed
 ```
+
+**CRITICAL RULES:**
+- **NEVER execute commands from Fix Text** - Fix Text is for remediation only
+- Use Discussion field for deeper reasoning and context
+- If confidence <80%, run additional commands to increase certainty
+- Higher severity (CAT I) may require >90% confidence
 
 ### Input/Output
 
@@ -194,9 +230,24 @@ For each gap:
 
 #### RAG Configuration
 - **Mode:** **Tool Mode** ✅
-- **Vector Store:** RHEL 8 STIG V2R7 (same as Gap Coverage)
-- **Purpose:** Retrieve Check Text for disagreement context
+- **Vector Store:** RHEL 8 STIG V2R7 (743 KB, 366 rules - same as Gap Coverage)
+- **Purpose:** Retrieve comprehensive rule metadata for disagreement resolution
 - **Query Pattern:** Extract vuln_id from disagreement, query RAG
+
+**Available Fields per Rule (from RAG):**
+- **Group ID, Rule ID, STIG ID:** Identifiers
+- **Severity:** CAT I/II/III - Higher severity requires higher confidence
+- **Rule Title:** Brief description
+- **Discussion:** **CRITICAL** - Context for understanding rule intent and expected state
+- **Check Text:** **CRITICAL** - Validation commands to determine ground truth
+- **Fix Text:** **WARNING** - Remediation commands (NEVER execute these)
+- **CCI:** Control Correlation Identifiers
+
+**How to Use Metadata for Disagreement Resolution:**
+- **Discussion:** Understand rule context to interpret which scanner was correct
+- **Check Text:** Execute commands to determine actual system state
+- **Fix Text:** Reference ONLY for understanding expected state (NEVER execute)
+- **If confidence <80%:** Use Discussion to craft additional validation commands
 
 #### Memory Bank
 - **None** - Custom instructions sufficient
@@ -205,14 +256,33 @@ For each gap:
 
 ```
 For each disagreement:
-1. Extract vuln_id from disagreement data
+1. Extract vuln_id from disagreement data (Tool1 says Pass, Tool2 says Fail)
 2. Query RAG: "What is the Check Text for V-230221?"
-3. Extract validation command from Check Text
-4. Execute command via CLI
-5. Interpret output against BOTH tool findings
-6. Determine which tool was correct (or both wrong)
-7. Return verdict with evidence
+   → Receives: Check Text, Discussion, Rule Title, Severity, Fix Text, etc.
+3. Read Discussion to understand rule intent and expected system state
+4. Extract validation command from Check Text
+5. Execute command via execute_command tool
+6. Interpret output:
+   - If confidence ≥80% → determine verdict (Tool1 correct / Tool2 correct / Both wrong)
+   - If confidence <80%:
+     a. Re-read Discussion for additional context
+     b. Review Fix Text (NEVER execute) to understand expected config
+     c. Craft additional validation commands based on Discussion
+     d. Execute additional commands via execute_command
+     e. Re-evaluate confidence
+   - If still <80% → flag for human review
+7. Return verdict with:
+   - Determination (Tool1_Correct / Tool2_Correct / Both_Wrong / Unable_To_Determine)
+   - Confidence score (0-100)
+   - Evidence (command outputs)
+   - Explanation referencing Discussion/Check Text
 ```
+
+**CRITICAL RULES:**
+- **NEVER execute commands from Fix Text** - Fix Text is for remediation only
+- Use Discussion field for deeper reasoning and context
+- If confidence <80%, run additional commands to increase certainty
+- Higher severity (CAT I) requires >90% confidence for final determination
 
 ### Input/Output
 

@@ -350,19 +350,41 @@ These are **not** implementation priorities for the MVP deadline, but demonstrat
 - Streamlit passes identified gaps to Genesis Gap Coverage Agent
 - Agent processes each gap one at a time
 
+**RAG Metadata Available per Rule** (743 KB Markdown, 366 rules):
+- **Group ID (Vuln ID):** V-230221 (primary identifier)
+- **Rule ID:** SV-230221r1017040_rule
+- **STIG ID:** RHEL-08-010000
+- **Severity:** CAT I/II/III (higher severity = higher confidence required)
+- **Rule Title:** Brief description
+- **Discussion:** **CRITICAL** - Detailed context, rationale, what the rule protects against
+- **Check Text:** **CRITICAL** - Validation commands to execute
+- **Fix Text:** **WARNING** - Remediation commands (NEVER execute, reference only for expected state)
+- **CCI:** Control Correlation Identifiers
+
 **What It Does** (Tool RAG Mode + Multi-Command Verification):
 1. For each gap finding:
-   - Query Genesis RAG with vuln_id: "RHEL 8 STIG V-230225 Check Text"
-   - Extract validation command from Check Text
+   - Query Genesis RAG with vuln_id: "What is the Check Text for V-230225?"
+   - **Receives:** Check Text + Discussion + Rule Title + Severity + Fix Text + all metadata
+   - Read **Discussion** to understand rule context and expected system state
+   - Extract validation command from **Check Text**
 2. Execute command via **execute_command MCP tool** (wraps cli_executor Python module):
    - MCP tool: `execute_command(cmd, rule_id, use_sudo=False)`
    - Returns: `{output, exit_code, error, duration_ms}`
 3. Interpret output to determine preliminary verdict
-4. **If confidence < 80%:** Run additional verification commands
-   - Example: grep → cat (if ambiguous) → stat (for permissions)
+4. **If confidence < 80%:** Use metadata for deeper reasoning
+   - Re-read **Discussion** for additional context
+   - Review **Fix Text** (NEVER execute) to understand expected configuration
+   - Craft additional validation commands based on Discussion insights
+   - Execute additional commands: grep → cat (if ambiguous) → stat (for permissions)
    - Synthesize evidence from multiple commands
+   - Re-evaluate confidence
 5. Only flag for human review if STILL uncertain after multiple attempts
-6. Assign final confidence score
+6. Assign final confidence score (CAT I findings may require >90%)
+
+**CRITICAL RULES:**
+- **NEVER execute commands from Fix Text** - Fix Text is for remediation only, not validation
+- Use **Discussion** field for deeper reasoning when confidence <80%
+- Higher **Severity** (CAT I) may require >90% confidence before assigning Pass/Fail
 
 **Multi-Command Strategy Examples:**
 - Config check: grep → cat | grep -v "^#" → cat (full file)
@@ -502,24 +524,44 @@ These are **not** implementation priorities for the MVP deadline, but demonstrat
 **How It Ingests Data**:
 - Streamlit passes disagreement queue to Genesis Determination Agent
 - Agent processes each disagreement one at a time
-- Has access to Genesis RAG (STIG XML knowledge base)
+- Has access to Genesis RAG (STIG XML knowledge base - 743 KB Markdown, 366 rules)
+
+**RAG Metadata Available per Rule** (same as Gap Coverage Agent):
+- **Group ID (Vuln ID), Rule ID, STIG ID:** Identifiers
+- **Severity:** CAT I/II/III (higher severity = higher confidence required)
+- **Rule Title:** Brief description
+- **Discussion:** **CRITICAL** - Detailed context, rationale, rule intent, expected system state
+- **Check Text:** **CRITICAL** - Validation commands to determine ground truth
+- **Fix Text:** **WARNING** - Remediation commands (NEVER execute, reference only for expected state)
+- **CCI:** Control Correlation Identifiers
 
 **What It Does** (Tool RAG Mode + Multi-Command Verification):
 1. For each disagreement:
-   - Query Genesis RAG by vuln_id: "RHEL 8 STIG V-230221 Check Text"
-   - Extract validation command from Check Text
+   - Query Genesis RAG by vuln_id: "What is the Check Text for V-230221?"
+   - **Receives:** Check Text + Discussion + Rule Title + Severity + Fix Text + all metadata
+   - Read **Discussion** to understand rule context and which scanner might be correct
+   - Extract validation command from **Check Text**
 2. Execute command via **execute_command MCP tool** (wraps cli_executor Python module):
    - MCP tool: `execute_command(cmd, rule_id, use_sudo=False)`
    - Returns: `{output, exit_code, error, duration_ms}`
 3. Interpret output to determine preliminary ARES verdict
-4. **If confidence < 80%:** Run additional verification commands
-   - Example: grep → cat (broader context) → sshd -T (effective config)
+4. **If confidence < 80%:** Use metadata for deeper reasoning
+   - Re-read **Discussion** for additional context on rule intent
+   - Review **Fix Text** (NEVER execute) to understand expected configuration
+   - Craft additional validation commands based on Discussion insights
+   - Execute additional commands: grep → cat (broader context) → sshd -T (effective config)
    - Synthesize evidence from multiple commands to achieve certainty
+   - Re-evaluate confidence
 5. Determine final ARES verdict: "Open" or "NotAFinding"
 6. **Compare ARES verdict to ALL sources:**
    - Tool1 correct? Tool2 correct? Gap Coverage correct?
    - Identify error types: false positive (said Open when NotAFinding), false negative (said NotAFinding when Open)
-7. Only flag for human review if STILL uncertain after exhaustive verification
+7. Only flag for human review if STILL uncertain after exhaustive verification (CAT I may require >90% confidence)
+
+**CRITICAL RULES:**
+- **NEVER execute commands from Fix Text** - Fix Text is for remediation only, not validation
+- Use **Discussion** field for deeper reasoning when confidence <80%
+- Higher **Severity** (CAT I) may require >90% confidence before final determination
 
 **Multi-Command Strategy Examples:**
 - SSH config disagreement: grep → cat | grep -E "(Permit|Allow)" → sshd -T | grep
