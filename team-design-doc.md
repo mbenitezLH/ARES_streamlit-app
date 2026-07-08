@@ -65,21 +65,42 @@ During STIG compliance validation on NGG systems, I used two automated scanners 
 Not another scanner - it's a **meta-validator** that sits above all scanners.
 
 ### How It Works (High-Level)
-1. **Ingest** outputs from multiple STIG tools (CSV, CKL, XML formats)
-2. **Parser Agent** (Genesis) - Normalize both tool outputs to common Finding schema via MCP server
-3. **Gap Identifier** (Python script) - Deterministic logic identifies findings reviewed by only one tool
-4. **Gap Coverage Agent** (Genesis) - Validate identified gaps via CLI validation (fills gaps with actual verdicts)
-5. **Comparison Agent** (Genesis) - Compare ALL outputs: Tool 1 + Tool 2 + Gap Coverage results → categorize agreements, disagreements
-6. **Determination Agent** (Genesis) - For ALL disagreements (regardless of severity), SSH to RHEL8-STIG-Lab and run validation commands to determine ground truth
-7. **Spot Check Agent** (**OPTIONAL**) (Genesis) - Triple-check CAT I or unclear findings before human review (least important, consider skipping if time is tight)
-8. **Reporting Agent** (Genesis) - Generate reconciled findings with evidence and confidence scores
-9. **Manual Review Queue** (Streamlit UI) - Flag any findings where confidence < 100% for human review
-10. **Draft** POA&M comments for Open findings (stretch goal)
+
+**MVP Architecture: 4 Genesis Agents + 2 Python Scripts**
+
+1. **Ingest** outputs from multiple STIG tools (CKL or CSV formats - NO CKLB in MVP)
+2. **Parser Agent** (Genesis) - Normalize both tool outputs to common Finding schema via MCP tools (parse_ckl, parse_csv)
+3. **Gap Identifier** (Python script) - Deterministic logic identifies ALL Not_Reviewed findings (one tool OR both tools)
+4. **Gap Coverage Agent** (Genesis) - Validate ALL Not_Reviewed findings via Tool RAG + CLI validation
+5. **Comparison** (Python script) - Compare all sources (Tool1 + Tool2 + Gap Coverage) → categorize agreements and disagreements
+6. **Determination Agent** (Genesis) - Resolve ALL disagreements via Tool RAG + CLI validation (Tool1 vs Tool2, Tool1 vs Gap Coverage, Tool2 vs Gap Coverage, 3-way conflicts)
+7. **Reporting Agent** (Genesis) - Generate comprehensive reports: reconciled CKL, metrics, POA&M comments, recommendations, root cause analysis
+8. **Manual Review Queue** (Streamlit UI) - Flag findings where confidence < 80% for human review
+
+**Post-MVP (Future):**
+- **Spot Check Agent** (Genesis) - Triple-check CAT I findings for extra validation
+- **Fixing Agent** (Genesis) - Generate remediation scripts
+- Additional enhancement agents (see Phase 3 below)
 
 **Key Logic**: If all tools + agent agree on a CAT I finding, no manual review needed. If ANY disagreement or uncertainty exists (especially CAT I), flag for human validation.
 
-### Key Innovation
-**CLI access for autonomous validation** - Agent doesn't just compare reports, it runs actual validation commands on the target system to determine ground truth. No other AI STIG solution does this.
+### Key Innovations
+
+**1. CLI Access for Autonomous Validation**
+- Agents don't just compare reports - they SSH to target systems and run actual validation commands
+- Determine ground truth by executing STIG Check Text commands
+- No other AI STIG solution has this capability
+
+**2. Multi-Command Verification Strategy**
+- Agents run additional verification commands when confidence < 80%
+- Example: grep → cat (if ambiguous) → stat (for permissions)
+- Goal: Achieve 80%+ confidence before flagging for human review
+- Only escalate to humans after exhausting verification options
+
+**3. Tool RAG Mode**
+- Gap Coverage and Determination agents query Genesis RAG for STIG Check Text
+- Agents control when to query (by vuln_id) rather than passive RAG
+- Ensures agents always reference official STIG validation procedures
 
 ### Design Principles
 **1. Tool-Agnostic and Modular Architecture**
@@ -107,7 +128,7 @@ Not another scanner - it's a **meta-validator** that sits above all scanners.
 **Multi-Tool Orchestrator + Gap Completion**
 - **Target OS**: RHEL 8 (366 STIG rules, 72 known disagreements from validation data)
 - **Tools**: PreSTIGe and evaluate-STIG (full integration, tool-agnostic design)
-- Parse outputs (CKL, CKLB, CSV formats)
+- Parse outputs (CKL and CSV formats - NO CKLB in MVP)
 - Detect disagreements automatically (rule-by-rule comparison)
 - Prioritize by severity (CAT I > CAT II > CAT III)
 - SSH into target VM (RHEL8-STIG-Lab) via Fabric
@@ -116,7 +137,7 @@ Not another scanner - it's a **meta-validator** that sits above all scanners.
 - Generate reconciled findings report
 - Fill "Not Reviewed" gaps where possible
 
-**Demo Scope**: Single RHEL8-STIG-Lab VM (366 STIG rules) accessed via SSH (VirtualBox on Roman's computer). Using existing scan outputs from both PreSTIGe and evaluate-STIG (both tools can generate CKL, CKLB, and CSV formats).
+**Demo Scope**: Single RHEL8-STIG-Lab VM (366 STIG rules) accessed via SSH (VirtualBox on Roman's computer). Using existing scan outputs from both PreSTIGe and evaluate-STIG (CKL and CSV formats only - CKLB is future enhancement).
 
 **Windows 11 Support**: Architecture designed for Windows 11 (262 STIG rules), shown in presentation as future add-on to demonstrate tool-agnostic/modular design. NOT implementing for competition due to tight timeline.
 
@@ -129,17 +150,35 @@ Not another scanner - it's a **meta-validator** that sits above all scanners.
 - Propose remediation steps
 - Format for STIG Viewer or EMASS export
 
-### Phase 3: Bonus/Future Features (Presentation Material)
-These are **not** implementation priorities for the 17-day timeline, but good to mention as future roadmap:
+### Phase 3: Bonus/Future Features (Post-MVP Roadmap)
 
+These are **not** implementation priorities for the MVP deadline, but demonstrate growth potential and modularity:
+
+**Format & Tool Support:**
+- **CKLB Parser**: Binary CKL format support (would need separate parser from CKL XML)
+- **OpenSCAP Integration**: Add OpenSCAP ARF XML parser as third data source for triangulation (if 2 of 3 tools agree, high confidence)
+- **Nessus Parser**: .nessus XML format support
+- **Custom JSON Parsers**: Support for custom scanner outputs
+- **Windows STIG Support**: Extend to Windows systems (architecture already designed for this)
+- **Other OS/Software Support**: Extend beyond RHEL 8 and Windows to other platforms
+
+**Additional Agent Capabilities:**
+- **Spot Check Agent**: Triple-validates CAT I findings before final output
+- **Fixing Agent**: Generates remediation scripts for Open findings
+- **Compliance Tracking Agent**: Tracks findings over time, identifies trends
 - **Pattern Learning**: Track tool accuracy over time, learn policy-only vs technical checks, build confidence models
 - **STIG Explainer Chatbot**: Answer questions about rules, explain Check Text in plain language, suggest remediation
 - **STIG Version Migration Detector**: Flag changes between STIG releases, generate migration impact reports
+
+**Fleet & Enterprise Features:**
 - **Fleet-Level Intelligence**: Aggregate findings across 50+ systems, identify systemic issues, prioritize remediation
 - **STIG-to-SPA Risk Mapper**: Map STIG findings to System Protection Analysis (SPA) risk items (CTTrans-specific)
-- **OpenSCAP Integration**: Add OpenSCAP ARF XML parser as third data source for triangulation (if 2 of 3 tools agree, high confidence)
+- **Multi-System Parallel Processing**: Validate multiple systems concurrently
+- **Distributed CLI Execution**: Scale to hundreds of systems
+- **Automated Scheduling**: Periodic STIG validation runs
+- **Fleet Intelligence**: Learn from previous validations across systems
 
-**Evaluation Criteria**: Assess during development if any bonus features are quick wins (e.g., OpenSCAP parser might be easy if we have modular design)
+**Evaluation Criteria**: Assess during development if any features are quick wins (e.g., OpenSCAP parser might be easy with modular design)
 
 ---
 
@@ -151,12 +190,13 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 
 ### Agent Specifications
 
-#### 1. Parser Agent (Genesis - Priority 2B) ✅ MCP Server Complete
+#### 1. Parser Agent (Genesis - Priority 3) ✅ Prompt Complete
 **Purpose**: Read scan outputs via MCP server, normalize to common Finding schema
 
 **Input Source**: User uploads via Streamlit UI
-- Tool 1 scan file (CKL, CKLB, or CSV format - e.g., PreSTIGe output: `prestige-scan.ckl`)
-- Tool 2 scan file (CKL, CKLB, or CSV format - e.g., evaluate-STIG output: `evaluate-stig-scan.csv`)
+- Tool 1 scan file (CKL or CSV format ONLY - e.g., PreSTIGe output: `prestige-scan.ckl`)
+- Tool 2 scan file (CKL or CSV format ONLY - e.g., evaluate-STIG output: `evaluate-stig-scan.csv`)
+- **NO CKLB support in MVP** - CKLB is a future enhancement requiring separate parser
 
 **How It Ingests Data**:
 - Streamlit UI sends file paths to Genesis Parser Agent
@@ -182,10 +222,19 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - JSON array of normalized findings (pass to next agent)
 - Count: 366 total RHEL 8 rules, some have findings from both tools, some only one
 
+**MCP Tools Used:**
+- `parse_ckl(filepath)` - CKL XML format ONLY (NOT CKLB)
+- `parse_csv(filepath)` - CSV format
+
+**Tool Selection Logic:**
+- Check file extension (.ckl → parse_ckl, .csv → parse_csv)
+- Return error if unsupported format (.cklb, .json, etc.)
+
 **Testing**:
-- Use actual RHEL 8 scan files from both tools (either CKL, CKLB, or CSV format)
+- Use actual RHEL 8 scan files from both tools (CKL or CSV format)
 - Verify: All 366 rule IDs extracted correctly
 - Verify: No duplicate rule IDs, correct severity mapping, status values normalized
+- Verify: CKLB files are rejected with clear error message
 
 **Output Format**: JSON array of Finding objects (see `mcp_server/example_parser_output.json`)
 ```json
@@ -201,11 +250,19 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Passed to Gap Coverage Agent (next step)
 
 **Genesis Agent Setup**:
-- System prompt: "You are a parser agent. Call MCP tools to read scan files. Normalize to JSON schema. Never invent data."
-- MCP tools registered: `parse_ckl`, `parse_csv` (both work with any STIG tool output)
-- Output format: Structured JSON
+- System prompt: Located in `genesis_agents/parser_agent_prompt.txt`
+- MCP tools registered: `parse_ckl` (CKL XML only), `parse_csv` (CSV)
+- Output format: Structured JSON with tool1_findings and tool2_findings arrays
+- Agent Design: Simple tool-calling, low reasoning (fast, deterministic)
+
+**Key Design Decisions:**
+- Format-based, not tool-specific: Works with ANY tool that outputs CKL or CSV
+- NO CKLB support: Would require separate binary parser, deferred to future
+- Keep tool findings separate: Don't merge or compare in this agent
 
 #### 2. Gap Identifier (Python Script - Priority 2B) ✅ Complete
+
+**ARCHITECTURE DECISION:** This is a Python script, NOT a Genesis agent. Pure deterministic logic for speed and testability.
 **Purpose**: Deterministic identification of findings reviewed by only one tool
 
 **Location**: `genesis_integration/gap_identifier.py`
@@ -223,11 +280,14 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 **How It Works** (Pure Python logic, no LLM):
 1. Extract set of vuln_ids from Tool 1 findings
 2. Extract set of vuln_ids from Tool 2 findings
-3. Identify gaps:
-   - `tool1_only = tool1_ids - tool2_ids` (findings Tool 1 reviewed, Tool 2 didn't)
-   - `tool2_only = tool2_ids - tool1_ids` (findings Tool 2 reviewed, Tool 1 didn't)
-   - Also check for "Not_Reviewed" status in common findings
-4. Return list of gap findings with metadata
+3. Identify ALL Not_Reviewed cases:
+   - Tool 1 reviewed, Tool 2 did NOT review (tool2_only gaps)
+   - Tool 2 reviewed, Tool 1 did NOT review (tool1_only gaps)
+   - BOTH tools have "Not_Reviewed" status (neither_tool gaps)
+   - ONE tool has "Not_Reviewed" status, other has verdict (partial gaps)
+4. Return list of ALL gap findings with metadata
+
+**CRITICAL CLARIFICATION:** Gaps include ANY finding with "Not_Reviewed" status, not just where both tools missed it.
 
 **Output Format**: List of identified gaps
 ```json
@@ -264,8 +324,13 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 
 ---
 
-#### 3. Gap Coverage Agent (Genesis - Priority 4) ✅ CLI Executor Complete
-**Purpose**: Validate identified gaps via CLI validation - fill gaps with actual verdicts
+#### 3. Gap Coverage Agent (Genesis - Priority 4) ✅ Prompt Complete
+**Purpose**: Validate ALL Not_Reviewed findings via Tool RAG + CLI validation
+
+**ARCHITECTURE DECISION:** Validates ALL "Not_Reviewed" status findings, including:
+- Findings where only Tool 1 didn't review (Tool 2 has a verdict)
+- Findings where only Tool 2 didn't review (Tool 1 has a verdict)
+- Findings where BOTH tools didn't review (neither has a verdict)
 
 **Input Source**: Gap Identifier output (from `st.session_state.identified_gaps`)
 
@@ -285,13 +350,24 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Streamlit passes identified gaps to Genesis Gap Coverage Agent
 - Agent processes each gap one at a time
 
-**What It Does**:
+**What It Does** (Tool RAG Mode + Multi-Command Verification):
 1. For each gap finding:
-   - Query Genesis RAG: "What is Check Text for rule V-230225?"
-   - Extract validation command from Check Text (e.g., `grep PermitRootLogin /etc/ssh/sshd_config`)
-2. Call Python CLI wrapper: `execute_command(cmd, system="rhel8-stig-lab")`
-3. Interpret command output to determine status: Open, NotAFinding, or Not_Applicable
-4. Assign confidence score based on output clarity (clear output = high confidence)
+   - Query Genesis RAG with vuln_id: "RHEL 8 STIG V-230225 Check Text"
+   - Extract validation command from Check Text
+2. Execute command via **execute_command MCP tool** (wraps cli_executor Python module):
+   - MCP tool: `execute_command(cmd, rule_id, use_sudo=False)`
+   - Returns: `{output, exit_code, error, duration_ms}`
+3. Interpret output to determine preliminary verdict
+4. **If confidence < 80%:** Run additional verification commands
+   - Example: grep → cat (if ambiguous) → stat (for permissions)
+   - Synthesize evidence from multiple commands
+5. Only flag for human review if STILL uncertain after multiple attempts
+6. Assign final confidence score
+
+**Multi-Command Strategy Examples:**
+- Config check: grep → cat | grep -v "^#" → cat (full file)
+- Permission check: ls -l → stat → getfacl
+- Service check: systemctl status → systemctl is-active → ps aux | grep
 
 **Output Format**: JSON array of newly-reviewed findings
 ```json
@@ -318,15 +394,27 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Compare against manual ground truth
 
 **Genesis Agent Setup**:
-- System prompt: "Extract validation command from STIG Check Text. Call Python function to execute. Interpret results. Be conservative - flag uncertainty."
-- RAG queries: "Find Check Text for V-230225"
-- Function calling: `execute_command(cmd, use_sudo)`
-- Confidence threshold: <80% → flag for human review
+- System prompt: Located in `genesis_agents/gap_coverage_agent_prompt.txt`
+- RAG mode: **Tool RAG** (agent-controlled queries, not passive RAG)
+- Query format: Agent queries by vuln_id (e.g., "V-230225 Check Text")
+- Function calling: `execute_command(command, rule_id, use_sudo)`
+- Multi-command verification: Run additional commands when confidence < 80%
+- Confidence threshold: <80% → try more commands, only flag if still uncertain
+
+**Key Design Decisions:**
+- Tool RAG mode gives agent control over when to query
+- Multi-command strategy reduces false flags to humans
+- Agents MUST exhaust verification before escalating
 
 ---
 
-#### 4. Comparison Agent (Genesis - Priority 5)
+#### 4. Comparison (Python Script - Priority 5) ✅ Skeleton Complete
+
+**ARCHITECTURE DECISION:** This is a Python script, NOT a Genesis agent. Pure deterministic logic for speed and testability.
+
 **Purpose**: Compare findings from Tool 1 + Tool 2 + Gap Coverage results → categorize agreements and disagreements
+
+**Location**: `genesis_integration/comparison_script.py`
 
 **Input Source**: 
 - Parser Agent output: `st.session_state.parsed_findings`
@@ -341,15 +429,18 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Streamlit merges all findings: `all_findings = merge_findings(tool1, tool2, gap_coverage)`
 - Genesis Comparison Agent receives combined dataset grouped by `rule_id`
 
-**What It Does**:
-1. Group all findings by `rule_id` (366 total RHEL 8 rules)
-2. For each rule, compare statuses:
-   - **Agreement**: Tool 1 says "Open", Tool 2 says "Open" → Both agree, no action needed
-   - **Agreement**: Tool 1 says "NotAFinding", Tool 2 says "NotAFinding" → Both agree, no action needed
-   - **Disagreement**: Tool 1 says "Open", Tool 2 says "NotAFinding" → FLAG for Determination Agent
-   - **Disagreement**: Any mismatch in status → FLAG for Determination Agent
-3. Include Gap Coverage results as trusted verdicts (already CLI-validated)
+**What It Does** (Pure Python, no LLM):
+1. Merge all findings by `rule_id`: Tool1 + Tool2 + Gap Coverage
+2. For each rule (366 total RHEL 8 rules), identify status:
+   - **Agreement**: All sources have same status → Agreement
+   - **Disagreement - 2-way**: Tool1 ≠ Tool2 → FLAG for Determination
+   - **Disagreement - 2-way**: Tool1 ≠ Gap Coverage → FLAG for Determination
+   - **Disagreement - 2-way**: Tool2 ≠ Gap Coverage → FLAG for Determination
+   - **Disagreement - 3-way**: Tool1 ≠ Tool2 ≠ Gap Coverage → FLAG for Determination
+3. Normalize status values (case-insensitive comparison)
 4. Prioritize disagreements by severity: CAT I > CAT II > CAT III
+
+**CRITICAL:** Comparison identifies ALL types of conflicts, not just Tool1 vs Tool2
 
 **Output Format**: Categorized findings
 ```json
@@ -374,14 +465,24 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Verify correct prioritization (CAT I first)
 - Check: No false disagreements (e.g., "Open" vs "open" should match via normalization)
 
-**Genesis Agent Setup**:
-- System prompt: "Compare tool findings from all sources. Flag disagreements. Prioritize by severity. Output JSON."
-- Logic: Exact status string matching (case-insensitive)
+**Why a Python script?**
+- **Deterministic logic**: Set comparison and status matching is not an LLM task
+- **Fast**: Runs instantly, no API calls
+- **Testable**: Easy to unit test with known inputs/outputs
+- **Reliable**: No LLM unpredictability
 
 ---
 
-#### 5. Determination Agent (Genesis - Priority 6)
-**Purpose**: Resolve **ALL** disagreements (regardless of severity: CAT I, II, III) by running CLI validation to determine ground truth
+#### 5. Determination Agent (Genesis - Priority 6) ✅ Prompt Complete
+**Purpose**: Resolve **ALL** disagreements via Tool RAG + CLI validation to determine ground truth
+
+**ARCHITECTURE DECISION:** Compares ALL sources including:
+- Tool1 vs Tool2 disagreements
+- Tool1 vs Gap Coverage disagreements
+- Tool2 vs Gap Coverage disagreements  
+- Three-way conflicts (Tool1 vs Tool2 vs Gap Coverage all different)
+
+**This is the FINAL ground truth determination** - no further validation after this agent.
 
 **Input Source**: Comparison Agent output (`st.session_state.disagreement_queue`)
 
@@ -403,38 +504,43 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Agent processes each disagreement one at a time
 - Has access to Genesis RAG (STIG XML knowledge base)
 
-**What it does**:
+**What It Does** (Tool RAG Mode + Multi-Command Verification):
 1. For each disagreement:
-   - Query RAG: "What is the Check Text for rule V-230221?"
-   - Understand requirement: "PermitRootLogin must be set to no"
-2. Extract validation command (same logic as Gap Coverage)
-3. Call Python wrapper to execute via Fabric SSH
-4. Interpret output to determine ground truth:
-   - If output clearly shows "Open" → ARES verdict: "Open"
-   - If output clearly shows "NotAFinding" → ARES verdict: "NotAFinding"
-   - If unclear → Flag for human review with explanation
-5. Compare ARES verdict to tool verdicts:
-   - "PreSTIGe was correct, evaluate-STIG was false negative"
-   - "evaluate-STIG was correct, PreSTIGe was false positive"
+   - Query Genesis RAG by vuln_id: "RHEL 8 STIG V-230221 Check Text"
+   - Extract validation command from Check Text
+2. Execute command via **execute_command MCP tool** (wraps cli_executor Python module):
+   - MCP tool: `execute_command(cmd, rule_id, use_sudo=False)`
+   - Returns: `{output, exit_code, error, duration_ms}`
+3. Interpret output to determine preliminary ARES verdict
+4. **If confidence < 80%:** Run additional verification commands
+   - Example: grep → cat (broader context) → sshd -T (effective config)
+   - Synthesize evidence from multiple commands to achieve certainty
+5. Determine final ARES verdict: "Open" or "NotAFinding"
+6. **Compare ARES verdict to ALL sources:**
+   - Tool1 correct? Tool2 correct? Gap Coverage correct?
+   - Identify error types: false positive (said Open when NotAFinding), false negative (said NotAFinding when Open)
+7. Only flag for human review if STILL uncertain after exhaustive verification
 
-**What It Does**:
-1. Query Genesis RAG: "What is Check Text for rule V-230221?"
-2. Extract validation command (same logic as Gap Coverage Agent)
-3. Call Python CLI wrapper: `execute_command(cmd, system="rhel8-stig-lab")`
-4. Interpret output to determine ground truth
-5. Assign confidence score
+**Multi-Command Strategy Examples:**
+- SSH config disagreement: grep → cat | grep -E "(Permit|Allow)" → sshd -T | grep
+- Permission disagreement: ls -l → stat -c "%a %U:%G" → getfacl
+- Service disagreement: systemctl status → systemctl is-enabled → firewall-cmd --state
 
-**Output Format**: Resolved disagreements with ARES verdict
+**Output Format**: Resolved disagreements with ARES verdict and source analysis
 ```json
 [
   {
     "vuln_id": "V-230221",
     "tool1_status": "Open",
     "tool2_status": "NotAFinding",
-    "ares_verdict": "NotAFinding",
-    "evidence": "Command output: yum check-update returned 0 packages",
+    "gap_coverage_status": null,
+    "ares_verdict": "Open",
+    "evidence": "Executed 3 commands: grep, cat, sshd -T. All confirm PermitRootLogin yes.",
     "confidence_score": 95,
-    "command_executed": "yum check-update",
+    "tool1_correct": true,
+    "tool2_correct": false,
+    "tool2_error_type": "false_negative",
+    "commands_executed": ["grep PermitRootLogin /etc/ssh/sshd_config", "sshd -T | grep PermitRootLogin"],
     "validation_source": "determination_agent"
   }
 ]
@@ -458,10 +564,10 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 
 ---
 
-#### 6. Spot Check Agent (Genesis - Priority 7 - **OPTIONAL**)
+#### 6. Spot Check Agent (Genesis - **FUTURE FEATURE** - NOT IN MVP)
 **Purpose**: Triple-check CAT I findings or unclear findings that need further investigation before human review
 
-**Note**: This is the **least important agent**. Consider skipping if timeline is tight. Determination Agent already handles all disagreements.
+**Note**: This is **NOT** in MVP scope. Determination Agent already handles all disagreements. Spot Check is a future enhancement to add extra validation layer for critical findings.
 
 **Inputs**:
 - All CAT I findings from Comparison Agent (both agreements and disagreements)
@@ -491,8 +597,8 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 
 ---
 
-#### 7. Reporting Agent (Genesis - Priority 8)
-**Purpose**: Generate final reconciled output and summary metrics
+#### 7. Reporting Agent (Genesis - Priority 8) ✅ Prompt Complete
+**Purpose**: Generate comprehensive reconciliation reports including CKL, metrics, POA&M comments, recommendations, root cause analysis
 
 **Input Source**: All agent outputs combined in Streamlit
 - Agreements from Comparison Agent: `st.session_state.final_findings` (auto-accepted)
@@ -516,21 +622,40 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Genesis Reporting Agent receives: `{"all_findings": [...], "metadata": {...}}`
 
 **What it does**:
-1. Combine all findings into final reconciled list:
-   - Disagreements → use ARES verdict (from Determination Agent)
-   - Agreements → keep tool status (both tools matched)
-   - Gaps → use Gap Coverage status (newly validated)
-   - Low confidence → include in human review queue with flagging
-2. Generate summary metrics:
-   - Total findings: 366 rules
-   - Disagreements resolved: 72
-   - Gap coverage: 46 newly reviewed
-   - Human review required: 4 low-confidence items
-   - Time saved: "Completed in 18 minutes (manual: 3-4 hours)"
-3. Generate export files:
-   - Reconciled CKL (for STIG Viewer import)
-   - CSV report (for spreadsheet analysis)
-   - JSON (for API/automation)
+1. Compile final findings list:
+   - Agreements → Keep tool status (both agreed)
+   - Gap Coverage → Use ARES verdict (validated via CLI)
+   - Determination → Use ARES verdict (resolved disagreements)
+2. Calculate comprehensive metrics:
+   - Total findings, status breakdown (Open, NotAFinding, etc.)
+   - Confidence distribution (High ≥80%, Medium 60-79%, Low <60%)
+   - Tool accuracy (% correct for each tool)
+3. Generate human review queue:
+   - Flag ALL findings with confidence < 80%
+   - Flag ALL CAT I Open findings
+   - Sort by priority (Critical > High > Medium)
+4. Generate recommendations for remediation:
+   - Extract from STIG Fix Text
+   - Actionable steps to close each Open finding
+   - Estimate effort (Low/Medium/High)
+5. Generate POA&M comments:
+   - Professional compliance-oriented language
+   - Weakness description, risk, remediation plan, milestones
+   - Ready for EMASS or STIG Viewer export
+6. Root cause analysis:
+   - Which types of checks caused most disagreements?
+   - Tool accuracy comparison
+   - Common failure modes
+   - Insights for improving future scans
+7. Generate reconciled CKL file:
+   - Call **generate_ckl MCP tool** (wraps CKL generator Python module)
+   - MCP tool: `generate_ckl(findings, metadata)`
+   - Returns: `{success, ckl_content, filepath, finding_count}`
+   - STIG Viewer compatible XML
+   - Include ARES evidence in comments
+8. Prepare visualization data:
+   - Charts for Streamlit dashboard
+   - Status breakdown, severity breakdown, tool comparison
 
 **Output Format**: Final reconciled findings + exports
 ```json
@@ -555,36 +680,59 @@ These are **not** implementation priorities for the 17-day timeline, but good to
 - Verify: Export formats are valid (CKL opens in STIG Viewer)
 
 **Genesis Agent Setup**:
-- System prompt: "Compile final results. Generate metrics. Export in multiple formats."
+- System prompt: Located in `genesis_agents/reporting_agent_prompt.txt`
+- MCP tools: `generate_ckl(findings, metadata)` - v1.1.0, to be added once Panel access granted
+- Fallback: Agent formats CKL XML directly if MCP tool not available
+- Output: Comprehensive report package with CKL file, metrics, recommendations, POA&M, root cause analysis
+
+**Key Design Decisions:**
+- POA&M comments are stretch goal but built into agent capability
+- Root cause analysis helps identify systemic tool issues
+- Recommendations make findings actionable for remediation teams
 
 ---
 
 ### Python Component Specifications
 
-#### 7. MCP Server (Python - Priority 1)
-**Purpose**: Parse CKL/CKLB/CSV scan outputs
+#### 8. MCP Server (Python - Priority 1) ✅ Complete
+**Purpose**: Parse CKL and CSV scan outputs (NO CKLB in MVP)
 
-**What to build**:
+**Location**: `mcp_server/`
+
+**What it provides**:
 ```python
-# mcp_server/stig_parsers.py
+# mcp_server/server.py
 from mcp.server import Server
-import xml.etree.ElementTree as ET
-import csv
 
-server = Server("stig-parser-mcp")
+server = Server("ares-mcp-server")
 
 @server.tool()
-def parse_ckl(filepath: str) -> list[dict]:
-    """Parse CKL/CKLB file (from any STIG tool), return list of findings"""
-    # Parse XML, extract:
-    # - Rule ID (STIG_DATA with VULN_ATTRIBUTE="Rule_ID")
-    # - Status (STATUS element)
-    # - Severity (STIG_DATA with VULN_ATTRIBUTE="Severity")
-    # - Finding Details (FINDING_DETAILS element)
-    findings = []
-    tree = ET.parse(filepath)
-    # ... XML parsing logic
-    return findings
+def parse_ckl(filepath: str) -> dict:
+    """Parse CKL XML file (from any STIG tool)
+    
+    Supported: PreSTIGe .ckl, evaluate-STIG .ckl, SCC .ckl, STIG Viewer .ckl
+    NOT supported: CKLB (binary format - future enhancement)
+    """
+    # Parse CKL XML, extract findings
+    return {"success": True, "findings": [...], "count": 366}
+
+@server.tool()
+def parse_csv(filepath: str) -> dict:
+    """Parse CSV file (from any STIG tool)"""
+    # Parse CSV, extract findings
+    return {"success": True, "findings": [...], "count": 320}
+
+@server.tool()
+def execute_command(command: str, rule_id: str, use_sudo: bool = False) -> dict:
+    """Execute command on target system via CLI executor"""
+    # Call CLI executor, return output
+    return {"output": "...", "exit_code": 0, "error": null}
+
+@server.tool()
+def generate_ckl(findings: list, metadata: dict) -> dict:
+    """Generate STIG Viewer-compatible CKL XML file"""
+    # Generate CKL XML from reconciled findings
+    return {"success": True, "filepath": "...", "finding_count": 366}
 
 @server.tool()
 def parse_csv(filepath: str) -> list[dict]:
@@ -884,23 +1032,20 @@ This structure shows Windows 11 and OpenSCAP support is designed-in for future e
 
 ### Initial Task Assignments (Starting July 2 EOD)
 
-**Roman**: MCP Server(s)
-- `mcp_server/parsers/ckl_parser.py` - Parse PreSTIGe CKLB/CKL XML
+**Roman**: MCP Server ✅ COMPLETE
+- `mcp_server/parsers/ckl_parser.py` - Parse CKL XML (NOT CKLB)
 - `mcp_server/parsers/csv_parser.py` - Parse evaluate-STIG CSV
-- `mcp_server/server.py` - MCP server with tool registration
-- **Critical**: Matthew's Parser Agent depends on this
+- `mcp_server/server.py` - MCP server with parse_ckl, parse_csv tools
+- Container built and in GitLab registry
+- ⚠️ Waiting on Panel access for PCell deployment
 
-**Matthew**: Parser Agent (Genesis)
-- Build in Genesis GUI
-- Calls MCP tools to parse scan outputs
-- Normalizes to unified JSON schema
-- **Blocked by**: Roman's MCP server
-
-**Miguel**: CLI Executor (Fabric SSH)
-- `cli_executor/fabric_client.py` - SSH wrapper with error handling
-- `security/audit_logger.py` - Command audit logging
-- Test with rhel8-stig-lab
-- **Critical**: Determination Agent depends on this
+**Matthew & Miguel**: CLI Executor ✅ COMPLETE → Streamlit UI 🚧 IN PROGRESS
+- `cli_executor/fabric_client.py` - SSH wrapper with comprehensive error handling
+- `security/audit_logger.py` - Command audit logging with timestamps
+- `cli_executor/executor.py` - Main execution interface
+- 1,126 passing unit tests
+- Tested with rhel8-stig-lab VM
+- **Now working on:** Streamlit UI for workflow orchestration
 
 ### Priority-Ordered Task List
 
@@ -918,9 +1063,9 @@ See ARES-PROJECT-CONTEXT.md Section 2 for complete priority roadmap. Key points:
 
 **Medium Priority** (Days 9-11):
 7. Gap Coverage Agent
-8. Spot Check Agent (**OPTIONAL** - skip if time is tight)
-9. Reporting Agent
-10. Streamlit UI (MVP)
+8. Reporting Agent
+9. Streamlit UI (MVP) - 🚧 IN PROGRESS
+10. **Note:** Spot Check Agent moved to POST-MVP (future enhancement)
 
 **Optional** (Days 12-14):
 11. Human Review Interface
@@ -932,11 +1077,11 @@ See ARES-PROJECT-CONTEXT.md Section 2 for complete priority roadmap. Key points:
 
 ### Demo Preparation (Days 15-16)
 
-**Day 15: Record Demo Video** ✓ (All team)
+**Day 15: Record Demo Video** (All team)
 - **PRE-RECORDED VIDEO** (decided - no live SSH risk during presentation)
 - Record 5-7 minute demo showing:
   1. Streamlit UI walkthrough
-  2. Upload existing scan files (PreSTIGe CKLB + evaluate-STIG CSV from RHEL8-STIG-Lab)
+  2. Upload existing scan files (PreSTIGe CKL + evaluate-STIG CSV from RHEL8-STIG-Lab)
   3. Agent workflow execution in real-time
   4. SSH commands executing on VirtualBox VM
   5. Results dashboard: 72 disagreements resolved, 46 gaps filled
@@ -945,10 +1090,10 @@ See ARES-PROJECT-CONTEXT.md Section 2 for complete priority roadmap. Key points:
 - Backup: Screenshots in case video playback fails
 - Prepare slide deck (5-7 slides):
   - Problem: 72 disagreements, 3-4 hours manual work
-  - Solution: ARES architecture (Genesis + MCP + Fabric SSH + Streamlit)
+  - Solution: ARES architecture (4 Genesis agents + 2 Python scripts + MCP + CLI + Streamlit)
   - Demo: **[PLAY PRE-RECORDED VIDEO]**
   - Results: Metrics (accuracy, time, cost savings)
-  - Future: Windows 11, OpenSCAP, POA&M drafting
+  - Future: CKLB parser, Windows STIG, OpenSCAP integration, Spot Check agent, Fixing agent, Fleet intelligence
 
 **Presentation Roles** (TBD closer to submission):
 - Video narrator (voice-over or live narration during playback)
@@ -1134,17 +1279,41 @@ BLACKLIST = [
 
 **Scope** ✓:
 1. **Demo scope**: Single RHEL8-STIG-Lab VM accessed via SSH (VirtualBox on Roman's computer)
-   - Use existing PreSTIGe CKLB and evaluate-STIG CSV outputs already collected
-2. **Determination Agent**: Handles ALL disagreements regardless of severity (not just CAT I)
-3. **Spot Check Agent**: **OPTIONAL/LOW PRIORITY** - Least important agent
-   - If implemented: Triple-check CAT I findings OR findings that need further investigation before human review
-   - Consider skipping if time is tight
+   - Use existing PreSTIGe CKL and evaluate-STIG CSV outputs (NO CKLB - future enhancement)
+2. **File Format Support (MVP)**: CKL and CSV ONLY
+   - CKLB requires separate binary parser → Deferred to post-MVP
+3. **Agent Count (MVP)**: 4 Genesis Agents + 2 Python Scripts
+   - Genesis: Parser, Gap Coverage, Determination, Reporting
+   - Python: Gap Identifier, Comparison
+4. **Gap Coverage Scope**: Validates ALL "Not_Reviewed" findings
+   - Includes: Tool1 only, Tool2 only, OR both tools "Not_Reviewed"
+   - NOT just gaps where both tools missed (common misconception)
+5. **Determination Scope**: Resolves ALL disagreements
+   - Tool1 vs Tool2 disagreements
+   - Tool1 vs Gap Coverage disagreements
+   - Tool2 vs Gap Coverage disagreements
+   - Three-way conflicts (all three sources different)
+6. **Multi-Command Verification**: Agents run additional commands when confidence < 80%
+   - Example: grep → cat → stat (for permissions)
+   - Goal: Achieve 80%+ confidence before flagging for human review
+7. **Tool RAG Mode**: Gap Coverage and Determination agents
+   - Agent-controlled queries (not passive RAG)
+   - Query by vuln_id for STIG Check Text
+8. **Spot Check Agent**: **OUT OF MVP SCOPE** - Future enhancement
+   - Determination already handles all disagreements
+   - Spot Check adds redundant validation layer
 
 **Development** ✓:
-4. **Testing approach**: Write tests as we build - have AI generate tests, team verifies they work
-5. **Repository**: LM internal GitLab - "ARES - AI Intern Challenge" project
-6. **AI assistance**: Team uses mix of different AI tools (Windsurf, Copilot, Claude, etc.)
-7. **Genesis RAG setup**: Whoever is available handles STIG XML upload when any agent needs RAG access
+9. **Testing approach**: Write tests as we build - have AI generate tests, team verifies they work
+10. **Repository**: LM internal GitLab - "ARES - AI Intern Challenge" project
+11. **AI assistance**: Team uses mix of different AI tools (Windsurf, Copilot, Claude, etc.)
+12. **Genesis RAG setup**: Whoever is available handles STIG XML upload when any agent needs RAG access
+13. **Agent Prompts**: Ultra-detailed custom instructions (no Memory Banks)
+    - Clean formatting (no ===== separators)
+    - Step-by-step process instructions
+    - Comprehensive examples and edge cases
+14. **Comparison as Python Script**: Deterministic logic, not Genesis agent
+15. **Gap Identifier as Python Script**: Deterministic set operations, not Genesis agent
 
 **Competition Prep**:
 8. **Demo format**: **PRE-RECORDED VIDEO** (no live SSH demo risk)
@@ -1153,23 +1322,127 @@ BLACKLIST = [
 
 ---
 
-## Next Steps (Starting July 2, 2026 EOD)
+## Next Steps - Current Status (July 8, 2026 - Day 6)
 
-### ⚠️ IMMEDIATE ACTIONS (Tonight/Tomorrow Morning)
+### ✅ COMPLETED (Days 1-6)
 
-1. **Set up GitLab repository** ✓ - LM internal GitLab: "ARES - AI Intern Challenge" project. Use Windsurf AI with detailed prompt from ARES-PROJECT-CONTEXT.md
-2. **Roman: Start MCP server** - Begin `mcp_server/parsers/ckl_parser.py` implementation  
-3. **Miguel: Start CLI executor** - Begin `cli_executor/fabric_client.py` and test SSH to RHEL8-STIG-Lab VM (VirtualBox on Roman's computer)
-4. **Matthew: Prepare for Parser Agent** - Review Genesis platform, wait for Roman's MCP server
-5. **Create `stig-checker` user** - Run setup script on RHEL8-STIG-Lab for read-only SSH access (if not already configured)
+1. **GitLab repository set up** - LM internal GitLab: "ARES - AI Intern Challenge" project ✓
+2. **MCP Server built** - parse_ckl, parse_csv tools complete, container in GitLab registry ✓
+3. **CLI Executor complete** - Matthew & Miguel: Fabric SSH client, 1,126 passing tests ✓
+4. **Gap Identifier script complete** - Deterministic gap detection logic ✓
+5. **All agent prompts finalized** - Parser, Gap Coverage, Determination, Reporting (ultra-detailed) ✓
+6. **Comparison script skeleton** - Structure with TODOs for implementation ✓
+7. **Documentation complete** - Architecture, MCP tools spec, agent configurations ✓
 
-### Week 1 Priorities (July 3-5)
+### ⚠️ CURRENT BLOCKER: MCP Server Deployment
 
-**Focus**: Get critical path working (MCP server, CLI executor, Parser agent)
-- Daily async updates in team chat
-- Help each other with blockers immediately
-- Test each component as it's built (don't wait for integration)
-- Upload RHEL 8 STIG XML to Genesis RAG (can be done in parallel)
+**Issue:** Waiting on Panel group access to deploy MCP server to PCell OpenShift (1-2 days expected)
+
+**What's blocked:**
+- Deploying MCP server container to PCell
+- Genesis agents calling MCP tools remotely
+- Adding execute_command and generate_ckl tools to MCP server (planned v1.1.0)
+- Full end-to-end integration testing
+
+**MCP Tool Dependencies:**
+
+**Parser Agent:**
+- Requires: `parse_ckl`, `parse_csv` MCP tools (v1.0.2 - ready, needs Panel deployment)
+- Purpose: Normalize CKL XML and CSV scan files to common Finding schema
+
+**Gap Coverage Agent:**
+- Requires: `execute_command` MCP tool (v1.1.0 - to be added once Panel access granted)
+- Purpose: Execute STIG validation commands via SSH (wraps cli_executor Python module)
+- Fallback: Register cli_executor.execute_command as Genesis function
+
+**Determination Agent:**
+- Requires: `execute_command` MCP tool (v1.1.0 - to be added once Panel access granted)
+- Purpose: Execute STIG validation commands via SSH (wraps cli_executor Python module)
+- Fallback: Register cli_executor.execute_command as Genesis function
+
+**Reporting Agent:**
+- Requires: `generate_ckl` MCP tool (v1.1.0 - to be added once Panel access granted)
+- Purpose: Generate STIG Viewer-compatible CKL XML from reconciled findings
+- Fallback: Agent formats CKL XML directly (less preferred, but viable)
+
+**Workaround strategy (what we're doing now):**
+1. **Sample output testing** - Using `mcp_server/example_parser_output.json` to test downstream workflows
+2. **Local MCP server** - Running server locally on http://localhost:8000 for direct tool testing
+3. **Python function calling** - Genesis agents can call Python functions directly as temporary workaround
+4. **Building other components** - CLI executor (done), Streamlit UI (in progress), Comparison script (ready)
+5. **Preparing for deployment** - All prompts ready, STIG XML conversion script ready for RAG upload
+
+**If Panel access is NOT granted before demo (Contingency Plan):**
+
+**Option A: Genesis Function Calling (Preferred)**
+- Register Python functions directly with Genesis agents (bypasses MCP server)
+- Functions: `parse_ckl()`, `parse_csv()`, `execute_command()`, `generate_ckl()`
+- Maintains agent architecture, no MCP server required
+- Trade-off: Tighter coupling between agents and Python code
+
+**Option B: Local MCP Server**
+- Run MCP server locally, configure Genesis to call `http://localhost:8000`
+- Requires: Genesis can reach localhost (may not work due to network isolation)
+- Trade-off: Full MCP architecture but not production-deployed
+
+**Option C: Streamlit-Only Demo**
+- Streamlit calls Python modules directly (no Genesis agents)
+- Show architecture diagrams, explain how agents would work
+- Trade-off: Demonstrates design but not full AI agent integration
+
+**Decision criteria:**
+- If Panel access by July 10: Deploy MCP v1.1.0, full integration
+- If Panel access by July 13: Deploy MCP v1.0.2 (parsers only), use Option A for CLI tools
+- If no Panel access by July 14: Use Option A (Genesis function calling) for demo
+
+### 🚧 IN PROGRESS (Days 6-8)
+
+**Matthew & Miguel:** Streamlit UI (Priority 9)
+- Workflow orchestration dashboard
+- Tab structure: Upload → Progress → Results
+- File upload handlers for CKL and CSV
+- Progress indicators for each agent
+- Results visualization with metrics
+- Human review queue interface
+- Export buttons for reconciled CKL
+
+**Roman:** Preparing for MCP deployment + Genesis RAG
+- Monitor Panel access approval status
+- Convert RHEL 8 STIG XML to Markdown for Genesis RAG upload (script ready: `scripts/convert_stig_to_markdown.py`)
+- Plan Genesis agent creation in Genesis UI once Panel access granted
+- Document integration testing procedures
+
+### ⏳ UPCOMING (Days 7-10)
+
+**Priority order:**
+1. **Genesis RAG Upload** - Convert and upload RHEL 8 STIG XML → Markdown to Genesis vector DB
+2. **Genesis Agent Creation** - Create 4 agents in Genesis UI with finalized prompts
+3. **MCP Server v1.1.0** - Add execute_command and generate_ckl tools (once Panel access granted)
+4. **Comparison Script Implementation** - Fill in TODOs from skeleton
+5. **Streamlit Integration** - Wire up Genesis agent API calls
+6. **Integration Testing** - End-to-end workflow with live CLI execution
+7. **Demo Video Recording** - Pre-recorded demo showing full workflow
+
+### Week 2 Critical Path (July 9-16)
+
+**Days 7-8** (July 9-10):
+- ✅ Get Panel access (unblock MCP deployment)
+- Deploy MCP server to PCell OpenShift
+- Upload STIG XML to Genesis RAG
+- Create 4 Genesis agents in Genesis UI
+- Complete Streamlit UI
+
+**Days 9-10** (July 11-12):
+- Add execute_command and generate_ckl to MCP server
+- Integration testing with live agents + CLI
+- Fix bugs, refine agent behavior
+- Complete Comparison script implementation
+
+**Days 11-12** (July 15-16):
+- Record demo video (pre-recorded, no live SSH risk)
+- Prepare presentation slides
+- Final testing and polish
+- Submit to competition
 
 ### Communication Strategy
 
@@ -1225,10 +1498,16 @@ BLACKLIST = [
 
 **Project**: ARES (Automated Reconciliation and Evidence for STIGs)  
 **Team**: Roman Di Domizio, Matthew, Miguel  
-**Last Updated**: July 2, 2026 (End of Day)  
-**Status**: Active Development - Day 1 (14 days remaining)  
+**Last Updated**: July 8, 2026 (End of Day)  
+**Status**: Active Development - Day 6 (8 days remaining)  
 **Competition**: LM AI Intern Challenge 2026  
 **Submission Deadline**: July 16, 2026 (End of Day)
+
+**Current Progress:**
+- ✅ 70% infrastructure complete (MCP server, CLI executor, agent prompts, documentation)
+- 🚧 Streamlit UI in progress (Matthew & Miguel)
+- ⚠️ Blocked: Awaiting Panel access for MCP deployment (1-2 days)
+- ⏳ Remaining: Genesis agent creation, integration testing, demo recording
 
 **Related Documents**:
 - `ARES-PROJECT-CONTEXT.md` - Complete implementation guide (2,500+ lines)

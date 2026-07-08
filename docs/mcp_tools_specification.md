@@ -23,9 +23,11 @@ The ARES MCP Server exposes tools for:
 
 ## Tool 1: parse_ckl
 
-**Purpose:** Parse CKL or CKLB files to normalized Finding format
+**Purpose:** Parse CKL XML files to normalized Finding format
 
 **Used By:** Parser Agent
+
+**Format Support:** CKL (XML checklist) ONLY. CKLB (binary CKL) is NOT supported in MVP - would require separate binary parser as future enhancement.
 
 ### Signature
 
@@ -33,10 +35,13 @@ The ARES MCP Server exposes tools for:
 @server.tool()
 async def parse_ckl(filepath: str) -> dict:
     """
-    Parse CKL/CKLB file to normalized findings format.
+    Parse CKL XML file to normalized findings format.
+    
+    Supported formats: .ckl (XML) from any STIG tool
+    NOT supported: .cklb (binary) - future enhancement
     
     Args:
-        filepath: Absolute path to CKL or CKLB file
+        filepath: Absolute path to CKL XML file
         
     Returns:
         {
