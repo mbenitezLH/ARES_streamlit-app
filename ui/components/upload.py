@@ -53,3 +53,7 @@ def render_upload_page():
 
     # Return the files so the main app can use them if needed
     return tool1_file, tool2_file
+
+
+
+

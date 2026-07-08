@@ -1,5 +1,6 @@
 import streamlit as st
 from components.upload import render_upload_page
+from components.progress import render_progress
 
 def main():
     st.set_page_config(
@@ -19,8 +20,7 @@ def main():
         # st.session_state["tool2_file"] = tool2_file
 
     with tab2:
-        st.subheader("Workflow Progress")
-        st.info("Progress view under construction.")
+        render_progress()
 
     with tab3:
         st.subheader("Results & Review Queue")
