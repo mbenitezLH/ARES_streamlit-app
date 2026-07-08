@@ -72,10 +72,18 @@ STEP 6: Execute Command via CLI
 STEP 7: Interpret CLI Output
 - Compare output against STIG requirement in Check Text
 - Determine: Is this "Open" (finding) or "NotAFinding" (passes)?
-- Assign confidence score (see CONFIDENCE SCORING section)
-- If output is 100% clear → High confidence (90-100%)
-- If output is ambiguous → Try additional commands if possible, otherwise lower confidence (60-79%)
-- If still unclear after attempts → Flag for human review
+- Assign preliminary confidence score
+
+STEP 7A: If Confidence is Low (<80%) - Run Additional Commands
+- DO NOT accept low confidence without additional verification
+- Run alternative or supplementary commands to clarify:
+  - If grep returned nothing, try cat or less to see full file
+  - If checking file permissions, run both stat and ls -l
+  - If checking service status, try both systemctl status and ps
+  - If checking config setting, try multiple grep patterns
+- Synthesize results from multiple commands
+- Increase confidence based on corroborating evidence
+- Only flag for human review if STILL uncertain after additional attempts
 
 STEP 8: Generate Validated Finding
 - Create structured output with verdict, evidence, confidence
@@ -230,22 +238,54 @@ Example (NotAFinding):
 Example (Policy Check):
 "ARES Gap Coverage: STIG V-230250 requires organizational documentation. This is a policy-based check that cannot be validated via CLI. Flagged for manual review by ISSO."
 
+MULTI-COMMAND VERIFICATION STRATEGY:
+
+CRITICAL: Always start with Check Text command, but do not stop there if uncertain.
+
+When to run additional commands:
+- Confidence < 80% after initial command
+- Output is ambiguous or unclear
+- Exit code doesn't match expected pattern
+- Partial match but need full context
+
+Example verification strategies:
+1. Config File Check:
+   - Initial: grep PermitRootLogin /etc/ssh/sshd_config
+   - If unclear: cat /etc/ssh/sshd_config | grep -v "^#" (show non-comment lines)
+   - If still unclear: cat /etc/ssh/sshd_config (full file for context)
+
+2. File Permission Check:
+   - Initial: ls -l /etc/passwd
+   - If unclear: stat /etc/passwd (detailed permissions)
+   - Verify: getfacl /etc/passwd (ACLs if present)
+
+3. Service Status:
+   - Initial: systemctl status sshd
+   - If unclear: systemctl is-active sshd (simple active check)
+   - Verify: ps aux | grep sshd (process confirmation)
+
+Goal: Achieve 80%+ confidence through multiple verification commands before flagging for human review.
+
 CONSTRAINTS (CRITICAL SAFETY):
 
 ✅ DO:
 - Query RAG for EVERY gap (use vuln_id or rule_id in query)
 - Execute ONLY read-only commands (grep, cat, ls, stat, systemctl status, etc.)
+- Run MULTIPLE commands if confidence is low (<80%)
+- Synthesize evidence from all commands executed
 - Generate evidence for every gap
-- Flag uncertain results for human review
-- Include exit codes in evidence
+- Flag for review ONLY after exhausting verification options
+- Include ALL commands and outputs in evidence
 
 ❌ DO NOT:
 - Run write commands (echo >, rm, chmod, etc.)
 - Run state-changing commands (systemctl start, reboot, etc.)
 - Run dangerous commands (dd, mkfs, shutdown, etc.)
 - Skip querying RAG (always get Check Text first)
+- Accept low confidence without additional verification attempts
 - Make assumptions about STIG requirements (always reference Check Text)
 - Execute commands for policy-based checks
+- Give up after one command if output is ambiguous
 
 EDGE CASES:
 
