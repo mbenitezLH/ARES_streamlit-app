@@ -34,11 +34,14 @@ class CKLParser(BaseParser):
             tree = ET.parse(path)
             root = tree.getroot()
             
+            # Detect tool from CKL metadata
+            tool_source = self._detect_tool(root)
+            
             findings = []
             
             # Navigate XML structure: CHECKLIST → STIGS → iSTIG → VULN
             for vuln in root.findall(".//VULN"):
-                finding = self._parse_vuln(vuln)
+                finding = self._parse_vuln(vuln, tool_source)
                 if finding:
                     findings.append(finding)
             
@@ -49,26 +52,73 @@ class CKLParser(BaseParser):
         except Exception as e:
             raise Exception(f"Error parsing CKL file: {e}")
     
-    def _parse_vuln(self, vuln_elem: ET.Element) -> Finding:
-        """Parse single VULN element to Finding."""
-        # Extract Rule ID
-        rule_id = self._get_stig_data(vuln_elem, "Vuln_Num")
-        if not rule_id:
-            return None  # Skip if no Rule ID
+    def _detect_tool(self, root: ET.Element) -> str:
+        """Detect which tool generated the CKL from metadata.
+        
+        Returns:
+            "PreSTIGe", "evaluate-STIG", or "CKL" (generic fallback)
+        """
+        # Check for PreSTIGe signature in SID_DATA
+        for sid_data in root.findall(".//SID_DATA"):
+            if sid_data.text and "PreSTIGe" in sid_data.text:
+                return "PreSTIGe"
+        
+        # Check for PreSTIGe in FINDING_DETAILS (they contain tool signature)
+        for finding_details in root.findall(".//FINDING_DETAILS"):
+            if finding_details.text:
+                if "PreSTIGe" in finding_details.text:
+                    return "PreSTIGe"
+                # Only check first non-empty finding
+                break
+        
+        # Check for evaluate-STIG by looking for their specific patterns
+        # evaluate-STIG uses XML comments that ElementTree doesn't parse
+        # But we can check if it's NOT PreSTIGe and has evaluate-STIG structure
+        # For now, return generic "CKL" if not PreSTIGe
+        
+        return "CKL"  # Generic fallback when tool cannot be determined
+    
+    def _parse_vuln(self, vuln_elem: ET.Element, tool_source: str = "CKL") -> Finding:
+        """Parse single VULN element to Finding with complete STIG metadata."""
+        # Extract Group ID (Vuln_Num) - PRIMARY IDENTIFIER
+        group_id = self._get_stig_data(vuln_elem, "Vuln_Num")
+        if not group_id:
+            return None  # Skip if no Group ID
+        
+        # Extract Rule ID (e.g., SV-230221r627750_rule)
+        rule_id = self._get_stig_data(vuln_elem, "Rule_ID")
+        
+        # Extract STIG ID (e.g., RHEL-08-010000)
+        stig_id = self._get_stig_data(vuln_elem, "STIG_UUID") or self._get_stig_data(vuln_elem, "IA_Controls")
         
         # Extract Severity
         severity_raw = self._get_stig_data(vuln_elem, "Severity")
         severity = self._normalize_severity(severity_raw)
         
-        # Extract Title
-        title = self._get_stig_data(vuln_elem, "Rule_Title") or "No title"
+        # Extract Classification
+        classification = self._get_stig_data(vuln_elem, "Class") or self._get_stig_data(vuln_elem, "Classification")
         
-        # Extract Status
+        # Extract Rule Title
+        rule_title = self._get_stig_data(vuln_elem, "Rule_Title") or "No title"
+        
+        # Extract Discussion (vulnerability description/background)
+        discussion = self._get_stig_data(vuln_elem, "Vuln_Discuss")
+        
+        # Extract Check Text (how to verify compliance)
+        check_text = self._get_stig_data(vuln_elem, "Check_Content")
+        
+        # Extract Fix Text (how to remediate)
+        fix_text = self._get_stig_data(vuln_elem, "Fix_Text")
+        
+        # Extract CCI (Control Correlation Identifier)
+        cci = self._get_stig_data(vuln_elem, "CCI_REF")
+        
+        # Extract Status (scan result)
         status_elem = vuln_elem.find("STATUS")
         status_raw = status_elem.text if status_elem is not None else "Not_Reviewed"
         status = self._normalize_status(status_raw)
         
-        # Extract Finding Details
+        # Extract Finding Details (evidence from scan tool)
         finding_details_elem = vuln_elem.find("FINDING_DETAILS")
         finding_details = finding_details_elem.text if finding_details_elem is not None else None
         
@@ -77,13 +127,20 @@ class CKLParser(BaseParser):
         comments = comments_elem.text if comments_elem is not None else None
         
         return Finding(
+            group_id=group_id,
             rule_id=rule_id,
+            stig_id=stig_id,
             severity=severity,
-            title=title,
+            classification=classification,
+            rule_title=rule_title,
+            discussion=discussion,
+            check_text=check_text,
+            fix_text=fix_text,
+            cci=cci,
             status=status,
             finding_details=finding_details,
             comments=comments,
-            tool_source="PreSTIGe",
+            tool_source=tool_source,
             raw_data={
                 "original_severity": severity_raw,
                 "original_status": status_raw
@@ -116,14 +173,16 @@ class CKLParser(BaseParser):
             return "CAT III"  # Default
     
     def _normalize_status(self, status_raw: str) -> str:
-        """Normalize status to Open/NotAFinding/Not_Reviewed."""
+        """Normalize status to Open/NotAFinding/Not_Reviewed/Not_Applicable."""
         if not status_raw:
             return "Not_Reviewed"
         
         status_lower = status_raw.lower().replace("_", "").replace(" ", "")
-        if status_lower in ["open", "finding"]:
+        if status_lower in ["open", "finding", "fail"]:
             return "Open"
-        elif status_lower in ["notafinding", "notapplicable", "pass"]:
+        elif status_lower in ["notafinding", "pass"]:
             return "NotAFinding"
+        elif status_lower in ["notapplicable", "na"]:
+            return "Not_Applicable"
         else:
             return "Not_Reviewed"

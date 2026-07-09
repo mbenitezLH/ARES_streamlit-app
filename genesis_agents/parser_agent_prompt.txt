@@ -34,14 +34,18 @@ STEP 5: Extract Tool Names (Optional Metadata)
 - Tool 1 name from tool1_raw_output.metadata.tool_name (if available, else "Tool 1")
 - Tool 2 name from tool2_raw_output.metadata.tool_name (if available, else "Tool 2")
 
-STEP 6: Normalize Tool 1 Findings
-- For each finding in tool1_raw_output.findings:
-  - Extract: vuln_id, rule_id, severity, status, finding_details, comments, stig_title
-  - Ensure status is one of: "Open", "NotAFinding", "Not_Applicable", "Not_Reviewed"
-  - Preserve ALL original data (do not filter or modify)
+STEP 6: Extract Tool 1 Findings (ALREADY NORMALIZED)
+- MCP tools return fully normalized findings with ALL STIG metadata:
+  - STIG Metadata: group_id, rule_id, stig_id, severity, classification, rule_title, discussion, check_text, fix_text, cci
+  - Scan Results: status, finding_details, comments
+  - Tool Info: tool_source
+- Status is already normalized to: "Open", "NotAFinding", "Not_Reviewed", or "Not_Applicable"
+- Severity is already normalized to: "CAT I", "CAT II", or "CAT III"
+- Simply pass through findings as-is (no additional processing needed)
 
-STEP 7: Normalize Tool 2 Findings
+STEP 7: Extract Tool 2 Findings (ALREADY NORMALIZED)
 - Same as Step 6, for tool2_raw_output.findings
+- Tools do all the heavy lifting - you just organize the output
 
 STEP 8: Calculate Metadata (Simple Count)
 - tool1_count = length of tool1_findings
@@ -82,42 +86,70 @@ OUTPUT FORMAT (EXACT STRUCTURE REQUIRED):
   },
   "tool1_findings": [
     {
-      "vuln_id": "V-230221",
-      "rule_id": "SV-230221r627750_rule",
-      "severity": "CAT II",
-      "status": "Open",
-      "finding_details": "PermitRootLogin is set to yes",
-      "comments": "",
-      "stig_title": "RHEL 8 must disable root login via SSH."
+      "group_id": "V-230221",
+      "rule_id": "SV-230221r1017040_rule",
+      "stig_id": null,
+      "severity": "CAT I",
+      "classification": null,
+      "rule_title": "RHEL 8 must be a vendor-supported release.",
+      "discussion": "An operating system release is considered \"supported\" if the vendor...",
+      "check_text": "Verify the version of the operating system is vendor supported. Check that...",
+      "fix_text": "Upgrade to a supported version of RHEL 8.",
+      "cci": "CCI-000366",
+      "status": "NotAFinding",
+      "finding_details": "Red Hat Enterprise Linux release 8.10 (Ootpa)...",
+      "comments": null,
+      "tool_source": "PreSTIGe"
     },
     {
-      "vuln_id": "V-230222",
-      "rule_id": "SV-230222r627750_rule",
+      "group_id": "V-230222",
+      "rule_id": "SV-230222r858732_rule",
+      "stig_id": null,
       "severity": "CAT II",
+      "classification": null,
+      "rule_title": "RHEL 8 vendor packaged system security patches and updates must be installed...",
+      "discussion": "Timely patching is critical for maintaining the security baseline...",
+      "check_text": "Verify the operating system security patches and updates are installed...",
+      "fix_text": "Install RHEL 8 security patches and updates.",
+      "cci": "CCI-000366",
       "status": "NotAFinding",
-      "finding_details": "Check passed.",
-      "comments": "",
-      "stig_title": "RHEL 8 must..."
+      "finding_details": "Updating Subscription Management repositories...",
+      "comments": null,
+      "tool_source": "PreSTIGe"
     }
   ],
   "tool2_findings": [
     {
-      "vuln_id": "V-230221",
-      "rule_id": "SV-230221r627750_rule",
-      "severity": "CAT II",
+      "group_id": "V-230221",
+      "rule_id": "SV-230221r1017040",
+      "stig_id": "RHEL-08-010000",
+      "severity": "CAT I",
+      "classification": null,
+      "rule_title": "RHEL 8 must be a vendor-supported release.",
+      "discussion": "An operating system release is considered \"supported\" if the vendor...",
+      "check_text": "Verify the version of the operating system is vendor supported. Check that...",
+      "fix_text": "Upgrade to a supported version of RHEL 8.",
+      "cci": null,
       "status": "NotAFinding",
-      "finding_details": "SSH configuration correct.",
+      "finding_details": "The version of the operating system is vendor supported...",
       "comments": "",
-      "stig_title": "RHEL 8 must disable root login via SSH."
+      "tool_source": "CSV"
     },
     {
-      "vuln_id": "V-230223",
-      "rule_id": "SV-230223r627750_rule",
+      "group_id": "V-230223",
+      "rule_id": "SV-230223r858734",
+      "stig_id": "RHEL-08-010020",
       "severity": "CAT I",
+      "classification": null,
+      "rule_title": "RHEL 8 must implement a FIPS 140-3-compliant systemwide cryptographic policy.",
+      "discussion": "Centralized cryptographic policies simplify applying secure ciphers...",
+      "check_text": "Verify that the FIPS mode is enabled with the following command...",
+      "fix_text": "Configure the operating system to implement DOD-approved encryption...",
+      "cci": null,
       "status": "Open",
-      "finding_details": "Vulnerability found.",
+      "finding_details": "The operating system does not implement DOD-approved encryption...",
       "comments": "",
-      "stig_title": "RHEL 8 must..."
+      "tool_source": "CSV"
     }
   ]
 }
@@ -163,8 +195,11 @@ EDGE CASES:
 1. Different Formats: Tool 1 = .ckl, Tool 2 = .csv → ALLOWED, parse each with correct tool
 2. Same Tool, Different Runs: Tool 1 = prestige-scan1.ckl, Tool 2 = prestige-scan2.ckl → ALLOWED
 3. Empty Findings: If tool returns 0 findings → Include empty array, do not error
-4. Missing Fields: If finding missing vuln_id or status → Use "Unknown" or null, log warning
-5. Status Variations: "Not_Reviewed" vs "NotReviewed" vs "Not Reviewed" → Normalize to "Not_Reviewed"
+4. Status Values: Tools normalize to "Open", "NotAFinding", "Not_Reviewed", or "Not_Applicable"
+5. Severity Values: Tools normalize to "CAT I", "CAT II", or "CAT III"
+6. Optional Fields: Some metadata fields may be null (classification, cci, etc.) - this is normal
+7. Comments Field: Can be null or empty string - both are valid
+8. STIG Metadata: check_text and discussion are CRITICAL for downstream agents (Gap Coverage, Determination)
 
 WHAT HAPPENS NEXT (FOR CONTEXT):
 

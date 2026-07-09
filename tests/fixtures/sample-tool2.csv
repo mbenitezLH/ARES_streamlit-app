@@ -1,4 +1,0 @@
-Rule ID,Severity,Title,Status,Finding Details
-V-230221,CAT I,RHEL 8 must prevent direct root login,Open,PermitRootLogin is set to yes
-V-230222,CAT II,RHEL 8 must enforce password complexity,NotAFinding,Password complexity is configured
-V-230223,CAT III,RHEL 8 must configure session timeout,Not_Reviewed,

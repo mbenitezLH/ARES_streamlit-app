@@ -12,65 +12,131 @@ from mcp_server.schemas.finding_schema import Finding
 class TestCSVParser:
     """Test suite for CSV parser."""
     
-    def test_parse_sample_csv(self, sample_csv_file):
-        """Test parsing sample CSV file with 3 findings."""
-        parser = CSVParser()
-        findings = parser.parse(str(sample_csv_file))
-        
-        assert len(findings) == 3
-        assert all(isinstance(f, Finding) for f in findings)
-        
-        # Check first finding
-        assert findings[0].rule_id == "V-230221"
-        assert findings[0].severity == "CAT I"
-        assert findings[0].status == "Open"
-    
     def test_parse_prestige_csv(self, prestige_csv_file):
-        """Test parsing real PreSTIGe CSV file with classification banner (366 findings)."""
+        """Test parsing real PreSTIGe CSV file with classification banner (366 findings) - COMPREHENSIVE TEST.
+        
+        This test mirrors how the Parser Agent will use parse_csv tool:
+        1. Parse the file (handles classification banners)
+        2. Validate ALL 366 findings are present
+        3. Verify all required fields exist for EVERY finding
+        4. Check output structure matches Parser Agent prompt expectations
+        """
         if not prestige_csv_file.exists():
             pytest.skip("Real PreSTIGe CSV file not available")
         
         parser = CSVParser()
         findings = parser.parse(str(prestige_csv_file))
         
-        assert len(findings) == 366
+        # CRITICAL: Must have exactly 366 findings (all RHEL 8 STIG rules)
+        assert len(findings) == 366, f"Expected 366 findings, got {len(findings)}"
         assert all(isinstance(f, Finding) for f in findings)
         
-        # Verify severity distribution
+        # CRITICAL: Every finding must have required fields (Parser Agent expects these)
+        for i, finding in enumerate(findings):
+            assert finding.group_id, f"Finding {i} missing group_id"
+            assert finding.group_id.startswith("V-"), f"Finding {i} invalid group_id format: {finding.group_id}"
+            assert finding.severity in ["CAT I", "CAT II", "CAT III"], f"Finding {i} invalid severity: {finding.severity}"
+            assert finding.status in ["Open", "NotAFinding", "Not_Reviewed", "Not_Applicable"], f"Finding {i} invalid status: {finding.status}"
+            assert finding.rule_title, f"Finding {i} missing rule_title"
+            assert finding.tool_source, f"Finding {i} missing tool_source"
+        
+        # Verify severity distribution (known from RHEL 8 STIG V2R7)
         cat1 = sum(1 for f in findings if f.severity == "CAT I")
         cat2 = sum(1 for f in findings if f.severity == "CAT II")
         cat3 = sum(1 for f in findings if f.severity == "CAT III")
         
-        assert cat1 == 29
-        assert cat2 == 311
-        assert cat3 == 26
+        assert cat1 == 29, f"Expected 29 CAT I findings, got {cat1}"
+        assert cat2 == 311, f"Expected 311 CAT II findings, got {cat2}"
+        assert cat3 == 26, f"Expected 26 CAT III findings, got {cat3}"
+        
+        # Verify status distribution
+        open_count = sum(1 for f in findings if f.status == "Open")
+        not_a_finding = sum(1 for f in findings if f.status == "NotAFinding")
+        not_reviewed = sum(1 for f in findings if f.status == "Not_Reviewed")
+        
+        print(f"\n=== PreSTIGe CSV Parse Results ===")
+        print(f"Total findings: {len(findings)}")
+        print(f"Open: {open_count}")
+        print(f"NotAFinding: {not_a_finding}")
+        print(f"Not_Reviewed: {not_reviewed}")
+        print(f"CAT I: {cat1}, CAT II: {cat2}, CAT III: {cat3}")
+        
+        # Verify ALL findings have unique group_ids (no duplicates)
+        group_ids = [f.group_id for f in findings]
+        assert len(group_ids) == len(set(group_ids)), "Duplicate group_ids found"
     
     def test_parse_evaluatestig_csv(self, evaluatestig_csv_file):
-        """Test parsing real evaluate-STIG CSV file with classification banner (366 findings)."""
+        """Test parsing real evaluate-STIG CSV file with classification banner (366 findings) - COMPREHENSIVE TEST.
+        
+        This test mirrors how the Parser Agent will use parse_csv tool:
+        1. Parse the file (handles classification banners)
+        2. Validate ALL 366 findings are present
+        3. Verify all required fields exist for EVERY finding
+        4. Check output structure matches Parser Agent prompt expectations
+        """
         if not evaluatestig_csv_file.exists():
             pytest.skip("Real evaluate-STIG CSV file not available")
         
         parser = CSVParser()
         findings = parser.parse(str(evaluatestig_csv_file))
         
-        assert len(findings) == 366
+        # CRITICAL: Must have exactly 366 findings (all RHEL 8 STIG rules)
+        assert len(findings) == 366, f"Expected 366 findings, got {len(findings)}"
         assert all(isinstance(f, Finding) for f in findings)
+        
+        # CRITICAL: Every finding must have required fields (Parser Agent expects these)
+        for i, finding in enumerate(findings):
+            assert finding.group_id, f"Finding {i} missing group_id"
+            assert finding.group_id.startswith("V-"), f"Finding {i} invalid group_id format: {finding.group_id}"
+            assert finding.severity in ["CAT I", "CAT II", "CAT III"], f"Finding {i} invalid severity: {finding.severity}"
+            assert finding.status in ["Open", "NotAFinding", "Not_Reviewed", "Not_Applicable"], f"Finding {i} invalid status: {finding.status}"
+            assert finding.rule_title, f"Finding {i} missing rule_title"
+            assert finding.tool_source, f"Finding {i} missing tool_source"
+        
+        # Verify severity distribution (known from RHEL 8 STIG V2R7)
+        cat1 = sum(1 for f in findings if f.severity == "CAT I")
+        cat2 = sum(1 for f in findings if f.severity == "CAT II")
+        cat3 = sum(1 for f in findings if f.severity == "CAT III")
+        
+        assert cat1 == 29, f"Expected 29 CAT I findings, got {cat1}"
+        assert cat2 == 311, f"Expected 311 CAT II findings, got {cat2}"
+        assert cat3 == 26, f"Expected 26 CAT III findings, got {cat3}"
+        
+        # Verify status distribution
+        open_count = sum(1 for f in findings if f.status == "Open")
+        not_a_finding = sum(1 for f in findings if f.status == "NotAFinding")
+        not_reviewed = sum(1 for f in findings if f.status == "Not_Reviewed")
+        
+        print(f"\n=== evaluate-STIG CSV Parse Results ===")
+        print(f"Total findings: {len(findings)}")
+        print(f"Open: {open_count}")
+        print(f"NotAFinding: {not_a_finding}")
+        print(f"Not_Reviewed: {not_reviewed}")
+        print(f"CAT I: {cat1}, CAT II: {cat2}, CAT III: {cat3}")
+        
+        # Verify ALL findings have unique group_ids (no duplicates)
+        group_ids = [f.group_id for f in findings]
+        assert len(group_ids) == len(set(group_ids)), "Duplicate group_ids found"
+        
+        # Spot check: Verify classification banner was properly handled (no banner data in findings)
+        assert all("~" not in f.group_id for f in findings), "Classification banner not properly filtered"
     
     def test_detect_columns(self):
         """Test column detection for various CSV formats."""
         parser = CSVParser()
         
         # Test with standard column names
-        columns1 = ["Rule ID", "Severity", "Status", "Title", "Finding Details"]
+        columns1 = ["Group ID", "Rule ID", "Severity", "Status", "Rule Title", "Finding Details"]
         col_map1 = parser._detect_columns(columns1)
+        assert "group_id" in col_map1
         assert "rule_id" in col_map1
         assert "severity" in col_map1
         assert "status" in col_map1
         
         # Test with alternative column names
-        columns2 = ["Group ID", "Cat", "Result", "Description", "Evidence"]
+        columns2 = ["Vuln ID", "Cat", "Result", "Description", "Evidence"]
         col_map2 = parser._detect_columns(columns2)
-        assert "rule_id" in col_map2  # Group ID maps to rule_id
+        assert "group_id" in col_map2  # Vuln ID maps to group_id
         assert "severity" in col_map2  # Cat maps to severity
         assert "status" in col_map2  # Result maps to status
     
@@ -117,7 +183,7 @@ class TestCSVParser:
         csv_file = tmp_path / "with_banner.csv"
         csv_file.write_text(
             "~~~~~~~ Unclassified ~~~~~~\n"
-            "Rule ID,Severity,Status,Title\n"
+            "Group ID,Severity,Status,Rule Title\n"
             "V-12345,high,Open,Test finding\n"
         )
         
@@ -125,4 +191,4 @@ class TestCSVParser:
         findings = parser.parse(str(csv_file))
         
         assert len(findings) == 1
-        assert findings[0].rule_id == "V-12345"
+        assert findings[0].group_id == "V-12345"

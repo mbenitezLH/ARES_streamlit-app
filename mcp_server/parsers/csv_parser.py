@@ -19,10 +19,19 @@ class CSVParser(BaseParser):
     """Parse evaluate-STIG CSV files."""
     
     # Common column name variations
-    RULE_ID_COLS = ["Rule ID", "Vuln ID", "STIG ID", "Vuln_Num", "Group ID"]
+    # NOTE: Order matters! Earlier in list = higher priority
+    # GROUP_ID is the primary identifier (V-230221 format)
+    GROUP_ID_COLS = ["Group ID", "Vuln ID", "Vuln_Num"]
+    RULE_ID_COLS = ["Rule ID", "SRG ID"]
+    STIG_ID_COLS = ["STIG ID"]
     SEVERITY_COLS = ["Severity", "Cat", "Category"]
+    CLASSIFICATION_COLS = ["Classification", "Class"]
+    TITLE_COLS = ["Rule Title", "Title", "Description"]
+    DISCUSSION_COLS = ["Discussion", "Vuln_Discuss", "Vulnerability Discussion"]
+    CHECK_TEXT_COLS = ["Check Content", "Check Text", "Check_Content"]
+    FIX_TEXT_COLS = ["Fix Text", "Fix_Text", "Mitigation"]
+    CCI_COLS = ["CCIs", "CCI", "CCI_REF", "IA Controls"]
     STATUS_COLS = ["Status", "Result", "Finding Status"]
-    TITLE_COLS = ["Title", "Rule Title", "Description"]
     DETAILS_COLS = ["Finding Details", "Details", "Evidence"]
     COMMENTS_COLS = ["Comments", "Comment"]
     
@@ -58,63 +67,107 @@ class CSVParser(BaseParser):
             raise Exception(f"Error parsing CSV file: {e}")
     
     def _detect_columns(self, fieldnames: List[str]) -> dict:
-        """Detect which columns map to which fields."""
+        """Detect which columns map to which fields.
+        
+        Prioritizes columns based on list order (earlier = higher priority).
+        This ensures we use Group ID (V-230221) over STIG ID (RHEL-08-010000).
+        """
         col_map = {}
         
-        for field in fieldnames:
-            field_clean = field.strip()
-            
-            if field_clean in self.RULE_ID_COLS:
-                col_map["rule_id"] = field_clean
-            elif field_clean in self.SEVERITY_COLS:
-                col_map["severity"] = field_clean
-            elif field_clean in self.STATUS_COLS:
-                col_map["status"] = field_clean
-            elif field_clean in self.TITLE_COLS:
-                col_map["title"] = field_clean
-            elif field_clean in self.DETAILS_COLS:
-                col_map["details"] = field_clean
-            elif field_clean in self.COMMENTS_COLS:
-                col_map["comments"] = field_clean
+        # Clean all fieldnames
+        fieldnames_clean = [f.strip() for f in fieldnames]
+        
+        # Match columns in priority order (earlier in list = higher priority)
+        def find_best_match(candidates, available_fields):
+            """Find the first candidate that exists in available_fields."""
+            for candidate in candidates:
+                if candidate in available_fields:
+                    return candidate
+            return None
+        
+        # Match each field type with highest priority column available
+        col_map["group_id"] = find_best_match(self.GROUP_ID_COLS, fieldnames_clean)
+        col_map["rule_id"] = find_best_match(self.RULE_ID_COLS, fieldnames_clean)
+        col_map["stig_id"] = find_best_match(self.STIG_ID_COLS, fieldnames_clean)
+        col_map["severity"] = find_best_match(self.SEVERITY_COLS, fieldnames_clean)
+        col_map["classification"] = find_best_match(self.CLASSIFICATION_COLS, fieldnames_clean)
+        col_map["title"] = find_best_match(self.TITLE_COLS, fieldnames_clean)
+        col_map["discussion"] = find_best_match(self.DISCUSSION_COLS, fieldnames_clean)
+        col_map["check_text"] = find_best_match(self.CHECK_TEXT_COLS, fieldnames_clean)
+        col_map["fix_text"] = find_best_match(self.FIX_TEXT_COLS, fieldnames_clean)
+        col_map["cci"] = find_best_match(self.CCI_COLS, fieldnames_clean)
+        col_map["status"] = find_best_match(self.STATUS_COLS, fieldnames_clean)
+        col_map["details"] = find_best_match(self.DETAILS_COLS, fieldnames_clean)
+        col_map["comments"] = find_best_match(self.COMMENTS_COLS, fieldnames_clean)
         
         # Validate required columns exist
-        if "rule_id" not in col_map:
-            raise ValueError(f"CSV missing required Rule ID column. Available columns: {fieldnames}")
-        if "status" not in col_map:
+        if not col_map.get("group_id"):
+            raise ValueError(f"CSV missing required Group ID column. Available columns: {fieldnames}")
+        if not col_map.get("status"):
             raise ValueError(f"CSV missing required Status column. Available columns: {fieldnames}")
         
         return col_map
     
     def _parse_row(self, row: dict, col_map: dict) -> Finding:
-        """Parse single CSV row to Finding."""
-        rule_id = row.get(col_map["rule_id"], "").strip()
-        if not rule_id:
-            return None  # Skip rows without Rule ID
+        """Parse single CSV row to Finding with complete STIG metadata."""
+        # Extract Group ID (PRIMARY IDENTIFIER)
+        group_id = row.get(col_map.get("group_id", ""), "").strip()
+        if not group_id:
+            return None  # Skip rows without Group ID
         
+        # Extract Rule ID (e.g., SV-230221r627750_rule)
+        rule_id = row.get(col_map.get("rule_id", ""), "").strip() or None
+        
+        # Extract STIG ID (e.g., RHEL-08-010000)
+        stig_id = row.get(col_map.get("stig_id", ""), "").strip() or None
+        
+        # Extract Severity
         severity_raw = row.get(col_map.get("severity", ""), "CAT III")
         severity = self._normalize_severity(severity_raw)
         
-        title = row.get(col_map.get("title", ""), "No title")
+        # Extract Classification
+        classification = row.get(col_map.get("classification", ""), "").strip() or None
         
-        status_raw = row.get(col_map["status"], "Not_Reviewed")
+        # Extract Rule Title
+        rule_title = row.get(col_map.get("title", ""), "No title").strip()
+        
+        # Extract Discussion
+        discussion = row.get(col_map.get("discussion", ""), "").strip() or None
+        
+        # Extract Check Text
+        check_text = row.get(col_map.get("check_text", ""), "").strip() or None
+        
+        # Extract Fix Text
+        fix_text = row.get(col_map.get("fix_text", ""), "").strip() or None
+        
+        # Extract CCI
+        cci = row.get(col_map.get("cci", ""), "").strip() or None
+        
+        # Extract Status (scan result)
+        status_raw = row.get(col_map.get("status", ""), "Not_Reviewed")
         status = self._normalize_status(status_raw)
         
-        finding_details = row.get(col_map.get("details", ""), None)
-        if finding_details:
-            finding_details = finding_details.strip() or None
+        # Extract Finding Details (evidence from scan tool)
+        finding_details = row.get(col_map.get("details", ""), "").strip() or None
         
-        comments = row.get(col_map.get("comments", ""), None)
-        if comments:
-            comments = comments.strip() or None
+        # Extract Comments
+        comments = row.get(col_map.get("comments", ""), "").strip() or None
         
         return Finding(
+            group_id=group_id,
             rule_id=rule_id,
+            stig_id=stig_id,
             severity=severity,
-            title=title,
+            classification=classification,
+            rule_title=rule_title,
+            discussion=discussion,
+            check_text=check_text,
+            fix_text=fix_text,
+            cci=cci,
             status=status,
             finding_details=finding_details,
             comments=comments,
-            tool_source="CSV",
+            tool_source="STIG-CSV",  # CSV files don't contain tool signatures
             raw_data={
                 "original_severity": severity_raw,
                 "original_status": status_raw,
@@ -139,7 +192,7 @@ class CSVParser(BaseParser):
             return "CAT III"
     
     def _normalize_status(self, status_raw: str) -> str:
-        """Normalize status to Open/NotAFinding/Not_Reviewed."""
+        """Normalize status to Open/NotAFinding/Not_Reviewed/Not_Applicable."""
         # Same logic as CKL parser
         if not status_raw:
             return "Not_Reviewed"
@@ -147,7 +200,9 @@ class CSVParser(BaseParser):
         status_lower = status_raw.lower().replace("_", "").replace(" ", "")
         if status_lower in ["open", "finding", "fail", "failed"]:
             return "Open"
-        elif status_lower in ["notafinding", "notapplicable", "pass", "passed"]:
+        elif status_lower in ["notafinding", "pass", "passed"]:
             return "NotAFinding"
+        elif status_lower in ["notapplicable", "na"]:
+            return "Not_Applicable"
         else:
             return "Not_Reviewed"
