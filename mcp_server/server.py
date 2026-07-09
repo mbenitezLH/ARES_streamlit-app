@@ -1,35 +1,36 @@
 """
-MCP Server for ARES STIG scan output parsing.
+ARES MCP Server - FastMCP with HTTP ASGI App
 
-Exposes two format-based tools to Genesis agents:
-1. parse_ckl(filepath: str) -> dict  # Handles CKL (Checklist XML) from any STIG tool
-2. parse_csv(filepath: str) -> dict  # Handles CSV from any STIG tool (with classification banners)
+This version uses FastMCP's proper .http_app() method to expose the
+MCP server over HTTP for Genesis auto-discovery.
 
-Both tools return List[Finding] in normalized schema.
+Architecture:
+- FastMCP handles both protocol logic AND HTTP/ASGI interface
+- Tools are registered with @mcp.tool() decorator
+- ASGI app extracted via mcp.http_app(path="/mcp")
+- No manual HTTP routing needed!
 
-Note: CKLB files (Checklist JSON format) require separate parser - future enhancement.
+Version: 1.2.0
 """
 
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 import json
 from pathlib import Path
+import logging
 
 from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
 from .schemas.finding_schema import Finding
 
-# Create FastMCP server for HTTP mode (required for Genesis)
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Create FastMCP server instance
 mcp = FastMCP("ares-mcp-server")
 
-# Expose the ASGI app for uvicorn
-# FastMCP may have an internal '_app' or similar attribute for the ASGI app
-# Try to access it, fallback to mcp itself
-try:
-    app = getattr(mcp, '_app', getattr(mcp, 'app', mcp))
-except:
-    app = mcp
 
-
+# Register MCP Tools using @mcp.tool() decorator
 @mcp.tool()
 def parse_ckl(filepath: str) -> dict:
     """
@@ -42,14 +43,18 @@ def parse_ckl(filepath: str) -> dict:
         dict with success, findings list, and count
     """
     try:
+        logger.info(f"parse_ckl called with filepath: {filepath}")
         parser = CKLParser()
         findings = parser.parse(filepath)
-        return {
+        result = {
             "success": True,
             "findings": [f.dict() for f in findings],
             "count": len(findings)
         }
+        logger.info(f"parse_ckl completed successfully, {len(findings)} findings")
+        return result
     except Exception as e:
+        logger.error(f"parse_ckl error: {e}", exc_info=True)
         return {
             "success": False,
             "error": str(e)
@@ -68,22 +73,32 @@ def parse_csv(filepath: str) -> dict:
         dict with success, findings list, and count
     """
     try:
+        logger.info(f"parse_csv called with filepath: {filepath}")
         parser = CSVParser()
         findings = parser.parse(filepath)
-        return {
+        result = {
             "success": True,
             "findings": [f.dict() for f in findings],
             "count": len(findings)
         }
+        logger.info(f"parse_csv completed successfully, {len(findings)} findings")
+        return result
     except Exception as e:
+        logger.error(f"parse_csv error: {e}", exc_info=True)
         return {
             "success": False,
             "error": str(e)
         }
 
 
-# Run FastMCP server (HTTP mode for Genesis)
-if __name__ == "__main__":
-    # Use FastMCP's built-in run method
-    # It will automatically configure uvicorn
-    mcp.run()
+# Expose the ASGI application using FastMCP's built-in method
+# This returns a proper Starlette/FastAPI ASGI app that handles:
+# - MCP protocol routing
+# - SSE (Server-Sent Events) for streaming
+# - JSON-RPC 2.0 message handling
+# - Automatic tool discovery
+app = mcp.http_app(path="/mcp")
+
+logger.info("ARES MCP Server initialized with FastMCP")
+logger.info("Tools registered: parse_ckl, parse_csv")
+logger.info("ASGI app exposed at /mcp endpoint")

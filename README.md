@@ -57,71 +57,63 @@ streamlit run ui/streamlit_app.py
 
 ## MCP Server Deployment
 
-### Current Status: ⚠️ Awaiting Panel Group Access
+### Current Status: ✅ DEPLOYED AND OPERATIONAL! (v1.2.0)
 
-The ARES MCP Server is built and ready for deployment to AI Factory's PCell OpenShift infrastructure, but we are **blocked waiting for Panel group access** (1-2 days expected).
+The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift infrastructure and **Genesis auto-discovery is working!**
 
-**What's Blocked:**
-- Deploying MCP server to PCell OpenShift
-- Genesis agents calling MCP tools remotely
-- Full end-to-end integration testing
+**✅ What's Working:**
+- ✅ MCP server deployed to PCell OpenShift (Knative Service)
+- ✅ Genesis connecting and discovering tools (`ListToolsRequest` processing)
+- ✅ Parser tools (parse_ckl, parse_csv) registered and accessible
+- ✅ Full HTTP/ASGI integration using FastMCP's `.http_app()` method
+- ✅ Service URL: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
-**What We're Doing in the Meantime:**
-1. **Using sample MCP output** (`mcp_server/example_parser_output.json`) to test downstream components
-2. **Local MCP server testing** (run server locally, test tools directly)
-3. **Python wrapper augmentation** - Genesis agents can call Python functions directly until MCP server is deployed
-4. **Building/testing all other components** (CLI executor, Gap Identifier, Comparison script)
-5. **Finalizing agent prompts** for immediate deployment once Panel access granted
+**⏳ Next Steps:**
+1. Verify tools appear in Genesis Connector Catalog (https://genesis.ai.us.lmco.com/tools)
+2. Test parse_ckl and parse_csv with Genesis agents
+3. Add execute_command and generate_ckl tools (v2.0.0)
 
 **MCP Server Components:**
-- ✅ **v1.0.2 (Current)** - Container built: `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2`
-  - ✅ `parse_ckl` tool (CKL XML parser) - **Used by Parser Agent**
-  - ✅ `parse_csv` tool (CSV parser) - **Used by Parser Agent**
-- ⏳ **v1.1.0 (Planned once Panel access granted)**
-  - ⏳ `execute_command` tool (CLI executor integration) - **Used by Gap Coverage Agent & Determination Agent**
-  - ⏳ `generate_ckl` tool (CKL generation) - **Used by Reporting Agent**
+- ✅ **v1.2.0 (CURRENT - DEPLOYED)** - `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.2.0`
+  - ✅ `parse_ckl` tool (CKL XML parser) - **Parser Agent READY**
+  - ✅ `parse_csv` tool (CSV parser) - **Parser Agent READY**
+  - ✅ Genesis auto-discovery working
+  - ✅ FastMCP .http_app() architecture
+- ⏳ **v2.0.0 (Planned - This Week)**
+  - ⏳ `execute_command` tool (CLI executor) - **Gap Coverage & Determination Agents**
+  - ⏳ `generate_ckl` tool (CKL generation) - **Reporting Agent**
 
-### MCP Tool Dependencies & Fallback Plan
+### MCP Tool Dependencies
 
 **Critical MCP tools for core workflow:**
 
 1. **Parser Agent** → `parse_ckl`, `parse_csv` MCP tools
-   - **Status:** Tools ready, Panel access needed for deployment
-   - **Fallback:** Call Python parsers directly (`mcp_server.parsers.ckl_parser`, `mcp_server.parsers.csv_parser`)
+   - **Status:** ✅ DEPLOYED (v1.2.0) - Genesis auto-discovery working
+   - **Service:** https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
 2. **Gap Coverage Agent** → `execute_command` MCP tool
-   - **Status:** Tool to be added once Panel access granted (v1.1.0)
-   - **Dependency:** Wraps `cli_executor` Python module
-   - **Fallback:** Register `cli_executor.execute_command` as Genesis function (direct Python call)
+   - **Status:** ⏳ Planned for v2.0.0 (this week)
+   - **Dependency:** Will wrap `cli_executor` Python module
+   - **Current:** Using Python function calling until MCP tool added
 
 3. **Determination Agent** → `execute_command` MCP tool
-   - **Status:** Tool to be added once Panel access granted (v1.1.0)
-   - **Dependency:** Wraps `cli_executor` Python module
-   - **Fallback:** Register `cli_executor.execute_command` as Genesis function (direct Python call)
+   - **Status:** ⏳ Planned for v2.0.0 (this week)
+   - **Dependency:** Will wrap `cli_executor` Python module
+   - **Current:** Using Python function calling until MCP tool added
 
 4. **Reporting Agent** → `generate_ckl` MCP tool
-   - **Status:** Tool to be added once Panel access granted (v1.1.0)
+   - **Status:** ⏳ Planned for v2.0.0 (this week)
    - **Dependency:** New CKL generator to be implemented
-   - **Fallback:** Agent formats CKL XML directly (less preferred, but viable)
+   - **Current:** Agent formats CKL XML directly (viable approach)
 
-**If Panel access is NOT granted before demo:**
-- **Option A:** Use Genesis function calling to call Python modules directly (bypasses MCP server)
-- **Option B:** Run local MCP server and configure Genesis agents to call `http://localhost:8000` (if Genesis can reach localhost)
-- **Option C:** Streamlit calls Python modules directly, displays results without Genesis agents (demonstrates architecture but not full integration)
-- **Preferred:** Option A (Genesis function calling) - maintains agent architecture without MCP server deployment
+**Full deployment documentation:** See `mcp_server/MCP_DEPLOYMENT.md` (complete deployment history) and `mcp_server/README.md`
 
-**Full deployment guide:** See `mcp_server/README.md` and `mcp_server/PANEL_DEPLOYMENT_CHECKLIST.md`
-
-**Quick deployment (once Panel access granted):**
-```bash
-# 1. Configure GitLab registry in Panel
-# 2. Update ksvc.yml with namespace and image pull secret
-# 3. Deploy to PCell:
-cd mcp_server
-oc apply -f ksvc.yml
-```
-
-Genesis will auto-discover the MCP server and expose tools to AI agents.
+**Deployment completed on July 9, 2026:**
+- ✅ Panel group access granted
+- ✅ GitLab registry configured in Panel
+- ✅ MCP server v1.2.0 deployed to PCell OpenShift
+- ✅ Genesis auto-discovery working (logs show `ListToolsRequest`)
+- ✅ Service accessible at: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
 ## Architecture
 
@@ -130,9 +122,9 @@ See `docs/architecture.md` for detailed system design.
 **Components**:
 - **4 Genesis AI agents**: Parser, Gap Coverage, Determination, Reporting
 - **2 Python scripts**: Gap Identifier (deterministic gap detection), Comparison (deterministic status comparison)
-- **MCP Server**: Exposes 4 tools
-  - `parse_ckl`, `parse_csv` (v1.0.2 ready, awaiting Panel deployment)
-  - `execute_command`, `generate_ckl` (v1.1.0 planned once Panel access granted)
+- **MCP Server**: Exposes 4 tools (v1.2.0 deployed, v2.0.0 planned)
+  - ✅ `parse_ckl`, `parse_csv` (v1.2.0 DEPLOYED - Genesis auto-discovery working!)
+  - ⏳ `execute_command`, `generate_ckl` (v2.0.0 planned this week)
 - **CLI Executor**: Fabric SSH client for autonomous command execution (used by execute_command MCP tool)
 - **Streamlit UI**: Workflow orchestration and human review interface
 - **Genesis RAG (Tool Mode)**: RHEL 8 STIG V2R7 documentation (743 KB Markdown, 366 rules)

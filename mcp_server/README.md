@@ -285,8 +285,7 @@ This opens a web UI where you can:
 
 **For deployment help:**
 - Teams channel: US-AI-Factory
-- Email: aifactory@us.lmco.com
 
 **For ARES project questions:**
-- Roman Di Domizio (e485025@us.lmco.com)
+- Roman Di Domizio (roman.di.domizio@us.lmco.com)
 - ARES AI Intern Challenge team

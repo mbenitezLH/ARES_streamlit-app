@@ -20,7 +20,7 @@ spec:
         - name: abundant-moth
       containers:
         - name: ares-stig-parser
-          image: registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.1.3
+          image: registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.2.0
           imagePullPolicy: Always
           ports:
             - name: http1

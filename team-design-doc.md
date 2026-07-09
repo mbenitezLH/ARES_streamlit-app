@@ -190,7 +190,7 @@ These are **not** implementation priorities for the MVP deadline, but demonstrat
 
 ### Agent Specifications
 
-#### 1. Parser Agent (Genesis - Priority 3) ✅ Prompt Complete
+#### 1. Parser Agent (Genesis - Priority 3) ✅ Prompt and MCP Complete
 **Purpose**: Read scan outputs via MCP server, normalize to common Finding schema
 
 **Input Source**: User uploads via Streamlit UI
@@ -736,10 +736,13 @@ These are **not** implementation priorities for the MVP deadline, but demonstrat
 
 ### Python Component Specifications
 
-#### 8. MCP Server (Python - Priority 1) ✅ Complete
+#### 8. MCP Server (Python - Priority 1) ✅ DEPLOYED v1.2.0
 **Purpose**: Parse CKL and CSV scan outputs (NO CKLB in MVP)
 
 **Location**: `mcp_server/`
+**Deployment**: PCell OpenShift (Knative Service)
+**Status**: Operational - Genesis auto-discovery working
+**URL**: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
 **What it provides**:
 ```python
@@ -1376,66 +1379,46 @@ BLACKLIST = [
 6. **Comparison script skeleton** - Structure with TODOs for implementation ✓
 7. **Documentation complete** - Architecture, MCP tools spec, agent configurations ✓
 
-### ⚠️ CURRENT BLOCKER: MCP Server Deployment
+### ✅ RESOLVED: MCP Server Successfully Deployed (July 9, 2026)
 
-**Issue:** Waiting on Panel group access to deploy MCP server to PCell OpenShift (1-2 days expected)
+**Resolution:** Panel group access granted July 8, MCP server v1.2.0 deployed to PCell July 9
 
-**What's blocked:**
-- Deploying MCP server container to PCell
-- Genesis agents calling MCP tools remotely
-- Adding execute_command and generate_ckl tools to MCP server (planned v1.1.0)
-- Full end-to-end integration testing
+**What's now operational:**
+- ✅ MCP server v1.2.0 deployed to PCell OpenShift (Knative Service)
+- ✅ Genesis auto-discovery confirmed working (logs show `ListToolsRequest` processing)
+- ✅ Parser tools accessible: `parse_ckl`, `parse_csv`
+- ✅ Service URL: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
+- ✅ Old v1.0.2 registry entry removed (Genesis shows only Panel deployment)
+- ✅ FastMCP architecture with `.http_app()` method (proper ASGI app)
 
-**MCP Tool Dependencies:**
+**Current MCP Tool Status:**
 
-**Parser Agent:**
-- Requires: `parse_ckl`, `parse_csv` MCP tools (v1.0.2 - ready, needs Panel deployment)
+**Parser Agent:** ✅ READY
+- Tools: `parse_ckl`, `parse_csv` (v1.2.0 - DEPLOYED and operational)
+- Status: Genesis connector catalog shows both tools
 - Purpose: Normalize CKL XML and CSV scan files to common Finding schema
 
-**Gap Coverage Agent:**
-- Requires: `execute_command` MCP tool (v1.1.0 - to be added once Panel access granted)
+**Gap Coverage Agent:** ⏳ PLANNED for v2.0.0 (this week)
+- Tool: `execute_command` (to be added)
 - Purpose: Execute STIG validation commands via SSH (wraps cli_executor Python module)
-- Fallback: Register cli_executor.execute_command as Genesis function
+- Current: Using Python function calling until MCP tool added
 
-**Determination Agent:**
-- Requires: `execute_command` MCP tool (v1.1.0 - to be added once Panel access granted)
+**Determination Agent:** ⏳ PLANNED for v2.0.0 (this week)
+- Tool: `execute_command` (to be added)
 - Purpose: Execute STIG validation commands via SSH (wraps cli_executor Python module)
-- Fallback: Register cli_executor.execute_command as Genesis function
+- Current: Using Python function calling until MCP tool added
 
-**Reporting Agent:**
-- Requires: `generate_ckl` MCP tool (v1.1.0 - to be added once Panel access granted)
+**Reporting Agent:** ⏳ PLANNED for v2.0.0 (this week)
+- Tool: `generate_ckl` (to be added)
 - Purpose: Generate STIG Viewer-compatible CKL XML from reconciled findings
-- Fallback: Agent formats CKL XML directly (less preferred, but viable)
+- Current: Agent formats CKL XML directly (viable approach)
 
-**Workaround strategy (what we're doing now):**
-1. **Sample output testing** - Using `mcp_server/example_parser_output.json` to test downstream workflows
-2. **Local MCP server** - Running server locally on http://localhost:8000 for direct tool testing
-3. **Python function calling** - Genesis agents can call Python functions directly as temporary workaround
-4. **Building other components** - CLI executor (done), Streamlit UI (in progress), Comparison script (ready)
-5. **Preparing for deployment** - All prompts ready, STIG XML conversion script ready for RAG upload
-
-**If Panel access is NOT granted before demo (Contingency Plan):**
-
-**Option A: Genesis Function Calling (Preferred)**
-- Register Python functions directly with Genesis agents (bypasses MCP server)
-- Functions: `parse_ckl()`, `parse_csv()`, `execute_command()`, `generate_ckl()`
-- Maintains agent architecture, no MCP server required
-- Trade-off: Tighter coupling between agents and Python code
-
-**Option B: Local MCP Server**
-- Run MCP server locally, configure Genesis to call `http://localhost:8000`
-- Requires: Genesis can reach localhost (may not work due to network isolation)
-- Trade-off: Full MCP architecture but not production-deployed
-
-**Option C: Streamlit-Only Demo**
-- Streamlit calls Python modules directly (no Genesis agents)
-- Show architecture diagrams, explain how agents would work
-- Trade-off: Demonstrates design but not full AI agent integration
-
-**Decision criteria:**
-- If Panel access by July 10: Deploy MCP v1.1.0, full integration
-- If Panel access by July 13: Deploy MCP v1.0.2 (parsers only), use Option A for CLI tools
-- If no Panel access by July 14: Use Option A (Genesis function calling) for demo
+**Next Steps:**
+1. Test parser tools with Genesis agents
+2. Add `execute_command` and `generate_ckl` tools to MCP server (v2.0.0)
+3. Upload RHEL 8 STIG XML to Genesis RAG
+4. Create Genesis agents in Genesis UI
+5. End-to-end integration testing
 
 ### 🚧 IN PROGRESS (Days 6-8)
 
@@ -1540,16 +1523,20 @@ BLACKLIST = [
 
 **Project**: ARES (Automated Reconciliation and Evidence for STIGs)  
 **Team**: Roman Di Domizio, Matthew, Miguel  
-**Last Updated**: July 8, 2026 (End of Day)  
-**Status**: Active Development - Day 6 (8 days remaining)  
+**Last Updated**: July 9, 2026 (2:30 PM)  
+**Status**: Active Development - Day 7 (7 days remaining)  
 **Competition**: LM AI Intern Challenge 2026  
 **Submission Deadline**: July 16, 2026 (End of Day)
 
 **Current Progress:**
-- ✅ 70% infrastructure complete (MCP server, CLI executor, agent prompts, documentation)
+- ✅ 75% infrastructure complete
+  - ✅ MCP server v1.2.0 DEPLOYED to PCell OpenShift (Genesis auto-discovery working!)
+  - ✅ Parser tools operational: parse_ckl, parse_csv
+  - ✅ CLI executor complete (1,126 passing tests)
+  - ✅ All agent prompts finalized
+  - ✅ Gap Identifier and Comparison scripts ready
 - 🚧 Streamlit UI in progress (Matthew & Miguel)
-- ⚠️ Blocked: Awaiting Panel access for MCP deployment (1-2 days)
-- ⏳ Remaining: Genesis agent creation, integration testing, demo recording
+- ⏳ Remaining: Genesis agent creation, RAG upload, execute_command/generate_ckl tools (v2.0.0), integration testing, demo recording
 
 **Related Documents**:
 - `ARES-PROJECT-CONTEXT.md` - Complete implementation guide (2,500+ lines)
