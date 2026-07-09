@@ -10,10 +10,7 @@ Both tools return List[Finding] in normalized schema.
 Note: CKLB files (Checklist JSON format) require separate parser - future enhancement.
 """
 
-from mcp.server import Server
-from mcp.server.models import InitializationOptions
-from mcp.server.stdio import stdio_server
-from mcp import types
+from mcp.server.fastmcp import FastMCP
 import json
 from pathlib import Path
 
@@ -21,106 +18,72 @@ from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
 from .schemas.finding_schema import Finding
 
-app = Server("ares-mcp-server")
+# Create FastMCP server for HTTP mode (required for Genesis)
+mcp = FastMCP("ares-mcp-server")
+
+# Expose the ASGI app for uvicorn
+# FastMCP may have an internal '_app' or similar attribute for the ASGI app
+# Try to access it, fallback to mcp itself
+try:
+    app = getattr(mcp, '_app', getattr(mcp, 'app', mcp))
+except:
+    app = mcp
 
 
-@app.list_tools()
-async def list_tools() -> list[types.Tool]:
-    """List available parsing tools."""
-    return [
-        types.Tool(
-            name="parse_ckl",
-            description="Parse CKL (Checklist XML) file from any STIG tool to normalized Finding schema. Note: CKLB (JSON format) requires separate parser.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "filepath": {
-                        "type": "string",
-                        "description": "Absolute path to CKL (XML) file"
-                    }
-                },
-                "required": ["filepath"]
-            }
-        ),
-        types.Tool(
-            name="parse_csv",
-            description="Parse CSV file (from any STIG tool) to normalized Finding schema",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "filepath": {
-                        "type": "string",
-                        "description": "Absolute path to CSV file"
-                    }
-                },
-                "required": ["filepath"]
-            }
-        )
-    ]
-
-
-@app.call_tool()
-async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
-    """Execute parsing tool and return results."""
-    try:
-        if name == "parse_ckl":
-            parser = CKLParser()
-            findings = parser.parse(arguments["filepath"])
-            result = {
-                "success": True,
-                "findings": [f.dict() for f in findings],
-                "count": len(findings)
-            }
-            return [types.TextContent(
-                type="text",
-                text=json.dumps(result, indent=2)
-            )]
-        
-        elif name == "parse_csv":
-            parser = CSVParser()
-            findings = parser.parse(arguments["filepath"])
-            result = {
-                "success": True,
-                "findings": [f.dict() for f in findings],
-                "count": len(findings)
-            }
-            return [types.TextContent(
-                type="text",
-                text=json.dumps(result, indent=2)
-            )]
-        
-        else:
-            raise ValueError(f"Unknown tool: {name}")
+@mcp.tool()
+def parse_ckl(filepath: str) -> dict:
+    """
+    Parse CKL (Checklist XML) file from any STIG tool to normalized Finding schema.
     
+    Args:
+        filepath: Absolute path to CKL (XML) file
+        
+    Returns:
+        dict with success, findings list, and count
+    """
+    try:
+        parser = CKLParser()
+        findings = parser.parse(filepath)
+        return {
+            "success": True,
+            "findings": [f.dict() for f in findings],
+            "count": len(findings)
+        }
     except Exception as e:
-        return [types.TextContent(
-            type="text",
-            text=json.dumps({
-                "success": False,
-                "error": str(e),
-                "tool": name
-            })
-        )]
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 
-async def async_main():
-    """Run MCP server (async)."""
-    async with stdio_server() as (read_stream, write_stream):
-        await app.run(
-            read_stream,
-            write_stream,
-            InitializationOptions(
-                server_name="ares-mcp-server",
-                server_version="1.0.2"
-            )
-        )
+@mcp.tool()
+def parse_csv(filepath: str) -> dict:
+    """
+    Parse CSV file (from any STIG tool) to normalized Finding schema.
+    
+    Args:
+        filepath: Absolute path to CSV file
+        
+    Returns:
+        dict with success, findings list, and count
+    """
+    try:
+        parser = CSVParser()
+        findings = parser.parse(filepath)
+        return {
+            "success": True,
+            "findings": [f.dict() for f in findings],
+            "count": len(findings)
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 
-def main():
-    """Entry point for MCP server (sync wrapper)."""
-    import asyncio
-    asyncio.run(async_main())
-
-
+# Run FastMCP server (HTTP mode for Genesis)
 if __name__ == "__main__":
-    main()
+    # Use FastMCP's built-in run method
+    # It will automatically configure uvicorn
+    mcp.run()

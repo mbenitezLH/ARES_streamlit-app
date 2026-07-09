@@ -3,7 +3,7 @@ FROM python:3.10-slim
 WORKDIR /app
 
 # Copy project configuration
-COPY pyproject.toml README_MCP.md ./
+COPY pyproject.toml README.md ./
 
 # Copy mcp_server package (we're building FROM mcp_server/ directory, so copy as package)
 COPY server.py __init__.py __main__.py ./mcp_server/
