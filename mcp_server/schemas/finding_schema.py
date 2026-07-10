@@ -58,5 +58,5 @@ class Finding(BaseModel):
     comments: Optional[str] = Field(None, description="Additional comments")
     
     # Metadata
-    tool_source: str = Field(..., description="Which tool generated this (PreSTIGe, evaluate-STIG, etc.)")
+    file_source: str = Field(..., description="Source filename (e.g., 'rhel8-prestige-auto.ckl')")
     raw_data: Optional[dict] = Field(None, description="Original data from tool for debugging")

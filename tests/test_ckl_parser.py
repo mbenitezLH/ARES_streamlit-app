@@ -38,7 +38,7 @@ class TestCKLParser:
             assert finding.severity in ["CAT I", "CAT II", "CAT III"], f"Finding {i} invalid severity: {finding.severity}"
             assert finding.status in ["Open", "NotAFinding", "Not_Reviewed", "Not_Applicable"], f"Finding {i} invalid status: {finding.status}"
             assert finding.rule_title, f"Finding {i} missing rule_title"
-            assert finding.tool_source, f"Finding {i} missing tool_source"
+            assert finding.file_source, f"Finding {i} missing file_source"
             # All findings should have STIG metadata extracted
             # check_text, discussion are CRITICAL for downstream agents
         
@@ -100,7 +100,7 @@ class TestCKLParser:
             assert finding.severity in ["CAT I", "CAT II", "CAT III"], f"Finding {i} invalid severity: {finding.severity}"
             assert finding.status in ["Open", "NotAFinding", "Not_Reviewed", "Not_Applicable"], f"Finding {i} invalid status: {finding.status}"
             assert finding.rule_title, f"Finding {i} missing rule_title"
-            assert finding.tool_source, f"Finding {i} missing tool_source"
+            assert finding.file_source, f"Finding {i} missing file_source"
         
         # Verify severity distribution (known from RHEL 8 STIG V2R7)
         cat1 = sum(1 for f in findings if f.severity == "CAT I")

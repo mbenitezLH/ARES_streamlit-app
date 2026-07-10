@@ -55,9 +55,12 @@ class CSVParser(BaseParser):
                 # Detect column names
                 col_map = self._detect_columns(reader.fieldnames)
                 
+                # Use filename as file_source (no tool detection)
+                file_source = path.name
+                
                 findings = []
                 for row in reader:
-                    finding = self._parse_row(row, col_map)
+                    finding = self._parse_row(row, col_map, file_source)
                     if finding:
                         findings.append(finding)
                 
@@ -108,7 +111,7 @@ class CSVParser(BaseParser):
         
         return col_map
     
-    def _parse_row(self, row: dict, col_map: dict) -> Finding:
+    def _parse_row(self, row: dict, col_map: dict, file_source: str) -> Finding:
         """Parse single CSV row to Finding with complete STIG metadata."""
         # Extract Group ID (PRIMARY IDENTIFIER)
         group_id = row.get(col_map.get("group_id", ""), "").strip()
@@ -167,7 +170,7 @@ class CSVParser(BaseParser):
             status=status,
             finding_details=finding_details,
             comments=comments,
-            tool_source="STIG-CSV",  # CSV files don't contain tool signatures
+            file_source=file_source,
             raw_data={
                 "original_severity": severity_raw,
                 "original_status": status_raw,

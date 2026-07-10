@@ -34,14 +34,14 @@ class CKLParser(BaseParser):
             tree = ET.parse(path)
             root = tree.getroot()
             
-            # Detect tool from CKL metadata
-            tool_source = self._detect_tool(root)
+            # Use filename as file_source (no tool detection)
+            file_source = path.name
             
             findings = []
             
             # Navigate XML structure: CHECKLIST → STIGS → iSTIG → VULN
             for vuln in root.findall(".//VULN"):
-                finding = self._parse_vuln(vuln, tool_source)
+                finding = self._parse_vuln(vuln, file_source)
                 if finding:
                     findings.append(finding)
             
@@ -52,33 +52,7 @@ class CKLParser(BaseParser):
         except Exception as e:
             raise Exception(f"Error parsing CKL file: {e}")
     
-    def _detect_tool(self, root: ET.Element) -> str:
-        """Detect which tool generated the CKL from metadata.
-        
-        Returns:
-            "PreSTIGe", "evaluate-STIG", or "CKL" (generic fallback)
-        """
-        # Check for PreSTIGe signature in SID_DATA
-        for sid_data in root.findall(".//SID_DATA"):
-            if sid_data.text and "PreSTIGe" in sid_data.text:
-                return "PreSTIGe"
-        
-        # Check for PreSTIGe in FINDING_DETAILS (they contain tool signature)
-        for finding_details in root.findall(".//FINDING_DETAILS"):
-            if finding_details.text:
-                if "PreSTIGe" in finding_details.text:
-                    return "PreSTIGe"
-                # Only check first non-empty finding
-                break
-        
-        # Check for evaluate-STIG by looking for their specific patterns
-        # evaluate-STIG uses XML comments that ElementTree doesn't parse
-        # But we can check if it's NOT PreSTIGe and has evaluate-STIG structure
-        # For now, return generic "CKL" if not PreSTIGe
-        
-        return "CKL"  # Generic fallback when tool cannot be determined
-    
-    def _parse_vuln(self, vuln_elem: ET.Element, tool_source: str = "CKL") -> Finding:
+    def _parse_vuln(self, vuln_elem: ET.Element, file_source: str) -> Finding:
         """Parse single VULN element to Finding with complete STIG metadata."""
         # Extract Group ID (Vuln_Num) - PRIMARY IDENTIFIER
         group_id = self._get_stig_data(vuln_elem, "Vuln_Num")
@@ -140,7 +114,7 @@ class CKLParser(BaseParser):
             status=status,
             finding_details=finding_details,
             comments=comments,
-            tool_source=tool_source,
+            file_source=file_source,
             raw_data={
                 "original_severity": severity_raw,
                 "original_status": status_raw

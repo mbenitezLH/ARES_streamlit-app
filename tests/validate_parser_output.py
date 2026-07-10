@@ -48,7 +48,7 @@ def parse_and_validate_ckl(filepath: Path, tool_name: str):
             "status": f.status,
             "finding_details": f.finding_details,
             "comments": f.comments,
-            "tool_source": f.tool_source
+            "file_source": f.file_source
         }
         for f in findings
     ]
@@ -61,11 +61,13 @@ def parse_and_validate_ckl(filepath: Path, tool_name: str):
     open_count = sum(1 for f in findings_dict if f["status"] == "Open")
     not_a_finding = sum(1 for f in findings_dict if f["status"] == "NotAFinding")
     not_reviewed = sum(1 for f in findings_dict if f["status"] == "Not_Reviewed")
+    not_applicable = sum(1 for f in findings_dict if f["status"] == "Not_Applicable")
     
     print(f"✓ Status distribution:")
     print(f"  - Open: {open_count}")
     print(f"  - NotAFinding: {not_a_finding}")
     print(f"  - Not_Reviewed: {not_reviewed}")
+    print(f"  - Not_Applicable: {not_applicable}")
     
     # Severity distribution
     cat1 = sum(1 for f in findings_dict if f["severity"] == "CAT I")
@@ -149,7 +151,7 @@ def parse_and_validate_csv(filepath: Path, tool_name: str):
             "status": f.status,
             "finding_details": f.finding_details,
             "comments": f.comments,
-            "tool_source": f.tool_source
+            "file_source": f.file_source
         }
         for f in findings
     ]
@@ -162,11 +164,13 @@ def parse_and_validate_csv(filepath: Path, tool_name: str):
     open_count = sum(1 for f in findings_dict if f["status"] == "Open")
     not_a_finding = sum(1 for f in findings_dict if f["status"] == "NotAFinding")
     not_reviewed = sum(1 for f in findings_dict if f["status"] == "Not_Reviewed")
+    not_applicable = sum(1 for f in findings_dict if f["status"] == "Not_Applicable")
     
     print(f"✓ Status distribution:")
     print(f"  - Open: {open_count}")
     print(f"  - NotAFinding: {not_a_finding}")
     print(f"  - Not_Reviewed: {not_reviewed}")
+    print(f"  - Not_Applicable: {not_applicable}")
     
     # Severity distribution
     cat1 = sum(1 for f in findings_dict if f["severity"] == "CAT I")

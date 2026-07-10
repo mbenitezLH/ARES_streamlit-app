@@ -74,7 +74,7 @@ def sample_findings():
             status="Open",
             finding_details="PermitRootLogin is set to yes",
             comments=None,
-            tool_source="TestTool",
+            file_source="test.ckl",
             raw_data={}
         ),
         Finding(
@@ -91,7 +91,7 @@ def sample_findings():
             status="NotAFinding",
             finding_details="Password complexity is configured",
             comments=None,
-            tool_source="TestTool",
+            file_source="test.ckl",
             raw_data={}
         ),
         Finding(
@@ -108,7 +108,7 @@ def sample_findings():
             status="Not_Reviewed",
             finding_details=None,
             comments=None,
-            tool_source="TestTool",
+            file_source="test.ckl",
             raw_data={}
         )
     ]
