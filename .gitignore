@@ -76,3 +76,6 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Local analysis docs (keep local, don't commit)
+STREAMLIT_INTEGRATION_ANALYSIS.md
