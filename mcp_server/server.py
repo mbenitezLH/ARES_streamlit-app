@@ -39,86 +39,56 @@ logger = logging.getLogger(__name__)
 mcp = FastMCP("ares-mcp-server")
 
 
-@app.list_tools()
-async def list_tools() -> list[types.Tool]:
-    """List available parsing tools."""
-    return [
-        types.Tool(
-            name="parse_ckl",
-            description="Parse CKL (Checklist XML) from any STIG tool to normalized Finding schema. Accepts either a filepath OR raw XML content string.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "filepath": {
-                        "type": "string",
-                        "description": "Absolute path to CKL (XML) file"
-                    },
-                    "content": {
-                        "type": "string",
-                        "description": "Raw CKL XML content string (use instead of filepath when file is not on disk)"
-                    }
-                }
-            }
-        ),
-        types.Tool(
-            name="parse_csv",
-            description="Parse CSV file from any STIG tool to normalized Finding schema. Accepts either a filepath OR raw CSV content string.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "filepath": {
-                        "type": "string",
-                        "description": "Absolute path to CSV file"
-                    },
-                    "content": {
-                        "type": "string",
-                        "description": "Raw CSV content string (use instead of filepath when file is not on disk)"
-                    }
-                }
-            }
-        )
-    ]
-
-
-@app.call_tool()
-async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
-    """Execute parsing tool and return results."""
+# Register MCP Tools using @mcp.tool() decorator
+@mcp.tool()
+def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
+    """
+    Parse CKL (Checklist XML) file and write to JSON file.
+    Returns metadata only (not full findings) to avoid LLM truncation.
+    
+    Args:
+        filepath: Absolute path to CKL (XML) file
+        output_dir: Directory to write output JSON (default: /data/output)
+        
+    Returns:
+        dict with metadata: success, output_filename, count, message
+        Full findings are written to file, accessible via /api/files/{filename}
+    """
     try:
-        if name == "parse_ckl":
-            parser = CKLParser()
-            if "content" in arguments and arguments["content"]:
-                findings = parser.parse_content(arguments["content"])
-            else:
-                findings = parser.parse(arguments["filepath"])
-            result = {
-                "success": True,
-                "findings": [f.dict() for f in findings],
-                "count": len(findings)
-            }
-            return [types.TextContent(
-                type="text",
-                text=json.dumps(result, indent=2)
-            )]
-
-        elif name == "parse_csv":
-            parser = CSVParser()
-            if "content" in arguments and arguments["content"]:
-                findings = parser.parse_content(arguments["content"])
-            else:
-                findings = parser.parse(arguments["filepath"])
-            result = {
-                "success": True,
-                "findings": [f.dict() for f in findings],
-                "count": len(findings)
-            }
-            return [types.TextContent(
-                type="text",
-                text=json.dumps(result, indent=2)
-            )]
-
-        else:
-            raise ValueError(f"Unknown tool: {name}")
-
+        logger.info(f"parse_ckl called with filepath: {filepath}")
+        parser = CKLParser()
+        findings = parser.parse(filepath)
+        
+        # Generate output filename
+        input_filename = Path(filepath).stem
+        output_filename = f"{input_filename}_parsed.json"
+        output_path = Path(output_dir) / output_filename
+        
+        # Ensure output directory exists
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # Write full findings to file
+        output_data = {
+            "source_file": Path(filepath).name,
+            "parsed_at": datetime.now().isoformat(),
+            "parser_version": "1.3.0",
+            "count": len(findings),
+            "findings": [f.dict() for f in findings]
+        }
+        
+        with open(output_path, 'w') as f:
+            json.dump(output_data, f, indent=2)
+        
+        logger.info(f"parse_ckl completed: {len(findings)} findings written to {output_path}")
+        
+        # Return ONLY metadata (small response for Genesis Agent)
+        return {
+            "success": True,
+            "output_filename": output_filename,
+            "source_file": Path(filepath).name,
+            "count": len(findings),
+            "message": f"Successfully parsed {len(findings)} findings from {Path(filepath).name}"
+        }
     except Exception as e:
         logger.error(f"parse_ckl error: {e}", exc_info=True)
         return {

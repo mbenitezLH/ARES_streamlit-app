@@ -17,11 +17,13 @@ from ..schemas.finding_schema import Finding
 
 class CSVParser(BaseParser):
     """Parse evaluate-STIG CSV files."""
-
-    _temp_suffix = ".csv"
-
+    
     # Common column name variations
-    RULE_ID_COLS = ["Rule ID", "Rule_ID", "Vuln ID", "Vuln_ID", "STIG ID", "Vuln_Num", "Group ID"]
+    # NOTE: Order matters! Earlier in list = higher priority
+    # GROUP_ID is the primary identifier (V-230221 format)
+    GROUP_ID_COLS = ["Group ID", "Vuln ID", "Vuln_Num"]
+    RULE_ID_COLS = ["Rule ID", "SRG ID"]
+    STIG_ID_COLS = ["STIG ID"]
     SEVERITY_COLS = ["Severity", "Cat", "Category"]
     CLASSIFICATION_COLS = ["Classification", "Class"]
     TITLE_COLS = ["Rule Title", "Title", "Description"]
