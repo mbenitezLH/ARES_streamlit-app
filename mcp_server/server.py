@@ -196,10 +196,14 @@ async def health_check():
 # Combine MCP and REST endpoints
 # Genesis agents use /mcp (MCP protocol via SSE/JSON-RPC)
 # Streamlit uses /api (REST API for file downloads)
-app = Starlette(routes=[
-    Mount("/mcp", app=mcp.http_app(path="/")),  # MCP protocol endpoint
-    Mount("/api", app=rest_api),  # REST API endpoint
-])
+mcp_app = mcp.http_app(path="/")
+app = Starlette(
+    routes=[
+        Mount("/mcp", app=mcp_app),  # MCP protocol endpoint
+        Mount("/api", app=rest_api),  # REST API endpoint
+    ],
+    lifespan=mcp_app.lifespan  # CRITICAL: Pass MCP lifespan to parent app
+)
 
 logger.info("="*60)
 logger.info("ARES MCP Server v1.3.0 Initialized")
