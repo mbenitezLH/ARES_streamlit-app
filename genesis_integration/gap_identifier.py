@@ -3,9 +3,84 @@ Gap Identifier - Deterministic script to identify findings reviewed by only one 
 
 This is NOT an AI agent - it's pure Python logic for deterministic gap detection.
 The Gap Coverage Agent (Genesis) will then validate these gaps via CLI.
+
+UPDATED for v1.3.0 File-Based Architecture:
+- Accepts file paths to parsed JSON files
+- Loads findings from files written by MCP tools
+- Works with both direct data and file paths
 """
 
-from typing import List, Dict, Set
+from typing import List, Dict, Set, Union
+import json
+from pathlib import Path
+
+
+def load_findings_from_file(filepath: Union[str, Path]) -> List[Dict]:
+    """
+    Load findings from a JSON file written by MCP parser tools.
+    
+    Args:
+        filepath: Path to parsed JSON file (e.g., 'rhel8-prestige-auto_parsed.json')
+    
+    Returns:
+        List of finding dictionaries
+        
+    File format:
+        {
+            "source_file": "rhel8-prestige-auto.ckl",
+            "parsed_at": "2026-07-13T20:00:00",
+            "parser_version": "1.3.0",
+            "count": 366,
+            "findings": [...]
+        }
+    """
+    with open(filepath, 'r') as f:
+        data = json.load(f)
+    
+    # Extract findings array from MCP tool output format
+    if 'findings' in data:
+        return data['findings']
+    else:
+        raise ValueError(f"Invalid file format: missing 'findings' key in {filepath}")
+
+
+def identify_gaps_from_files(tool1_file: Union[str, Path], tool2_file: Union[str, Path]) -> Dict:
+    """
+    Identify gaps by loading findings from files (v1.3.0 architecture).
+    
+    This is the recommended entry point for Streamlit and other orchestrators.
+    
+    Args:
+        tool1_file: Path to Tool 1 parsed JSON (e.g., '/data/output/tool1_parsed.json')
+        tool2_file: Path to Tool 2 parsed JSON (e.g., '/data/output/tool2_parsed.json')
+    
+    Returns:
+        Dict with gaps list and statistics
+        
+    Example:
+        >>> result = identify_gaps_from_files(
+        ...     '/data/output/prestige_parsed.json',
+        ...     '/data/output/evaluatestig_parsed.json'
+        ... )
+        >>> print(f"Found {len(result['gaps'])} gaps")
+        >>> print(f"Statistics: {result['statistics']}")
+    """
+    # Load findings from files
+    tool1_findings = load_findings_from_file(tool1_file)
+    tool2_findings = load_findings_from_file(tool2_file)
+    
+    # Use existing gap detection logic
+    gaps = identify_gaps(tool1_findings, tool2_findings)
+    stats = categorize_findings(tool1_findings, tool2_findings, gaps)
+    
+    return {
+        'gaps': gaps,
+        'statistics': stats,
+        'tool1_file': str(tool1_file),
+        'tool2_file': str(tool2_file),
+        'tool1_count': len(tool1_findings),
+        'tool2_count': len(tool2_findings)
+    }
 
 
 def identify_gaps(tool1_findings: List[Dict], tool2_findings: List[Dict]) -> List[Dict]:

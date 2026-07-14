@@ -1,22 +1,30 @@
 """
-ARES MCP Server - FastMCP with HTTP ASGI App
+ARES MCP Server - FastMCP with HTTP ASGI App + REST Endpoints
 
-This version uses FastMCP's proper .http_app() method to expose the
-MCP server over HTTP for Genesis auto-discovery.
+This version combines:
+1. MCP protocol for Genesis agents (SSE/JSON-RPC)
+2. REST API for Streamlit file downloads
 
 Architecture:
-- FastMCP handles both protocol logic AND HTTP/ASGI interface
-- Tools are registered with @mcp.tool() decorator
-- ASGI app extracted via mcp.http_app(path="/mcp")
-- No manual HTTP routing needed!
+- FastMCP handles MCP protocol for Genesis agents
+- FastAPI provides REST endpoints for Streamlit
+- MCP tools write files to /data/output/ (metadata only in response)
+- Streamlit downloads full JSON files via HTTP GET
+- Clean separation: Genesis gets metadata, Streamlit gets full data
 
-Version: 1.2.0
+Version: 1.3.0
 """
 
 from fastmcp import FastMCP
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from starlette.applications import Starlette
+from starlette.routing import Mount
 import json
+import os
 from pathlib import Path
 import logging
+from datetime import datetime
 
 from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
@@ -32,27 +40,54 @@ mcp = FastMCP("ares-mcp-server")
 
 # Register MCP Tools using @mcp.tool() decorator
 @mcp.tool()
-def parse_ckl(filepath: str) -> dict:
+def parse_ckl(filepath: str, output_dir: str = "/data/output") -> dict:
     """
-    Parse CKL (Checklist XML) file from any STIG tool to normalized Finding schema.
+    Parse CKL (Checklist XML) file and write to JSON file.
+    Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CKL (XML) file
+        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
-        dict with success, findings list, and count
+        dict with metadata: success, output_filename, count, message
+        Full findings are written to file, accessible via /api/files/{filename}
     """
     try:
         logger.info(f"parse_ckl called with filepath: {filepath}")
         parser = CKLParser()
         findings = parser.parse(filepath)
-        result = {
-            "success": True,
-            "findings": [f.dict() for f in findings],
-            "count": len(findings)
+        
+        # Generate output filename
+        input_filename = Path(filepath).stem
+        output_filename = f"{input_filename}_parsed.json"
+        output_path = Path(output_dir) / output_filename
+        
+        # Ensure output directory exists
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # Write full findings to file
+        output_data = {
+            "source_file": Path(filepath).name,
+            "parsed_at": datetime.now().isoformat(),
+            "parser_version": "1.3.0",
+            "count": len(findings),
+            "findings": [f.dict() for f in findings]
         }
-        logger.info(f"parse_ckl completed successfully, {len(findings)} findings")
-        return result
+        
+        with open(output_path, 'w') as f:
+            json.dump(output_data, f, indent=2)
+        
+        logger.info(f"parse_ckl completed: {len(findings)} findings written to {output_path}")
+        
+        # Return ONLY metadata (small response for Genesis Agent)
+        return {
+            "success": True,
+            "output_filename": output_filename,
+            "source_file": Path(filepath).name,
+            "count": len(findings),
+            "message": f"Successfully parsed {len(findings)} findings from {Path(filepath).name}"
+        }
     except Exception as e:
         logger.error(f"parse_ckl error: {e}", exc_info=True)
         return {
@@ -62,27 +97,54 @@ def parse_ckl(filepath: str) -> dict:
 
 
 @mcp.tool()
-def parse_csv(filepath: str) -> dict:
+def parse_csv(filepath: str, output_dir: str = "/data/output") -> dict:
     """
-    Parse CSV file (from any STIG tool) to normalized Finding schema.
+    Parse CSV file and write to JSON file.
+    Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CSV file
+        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
-        dict with success, findings list, and count
+        dict with metadata: success, output_filename, count, message
+        Full findings are written to file, accessible via /api/files/{filename}
     """
     try:
         logger.info(f"parse_csv called with filepath: {filepath}")
         parser = CSVParser()
         findings = parser.parse(filepath)
-        result = {
-            "success": True,
-            "findings": [f.dict() for f in findings],
-            "count": len(findings)
+        
+        # Generate output filename
+        input_filename = Path(filepath).stem
+        output_filename = f"{input_filename}_parsed.json"
+        output_path = Path(output_dir) / output_filename
+        
+        # Ensure output directory exists
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # Write full findings to file
+        output_data = {
+            "source_file": Path(filepath).name,
+            "parsed_at": datetime.now().isoformat(),
+            "parser_version": "1.3.0",
+            "count": len(findings),
+            "findings": [f.dict() for f in findings]
         }
-        logger.info(f"parse_csv completed successfully, {len(findings)} findings")
-        return result
+        
+        with open(output_path, 'w') as f:
+            json.dump(output_data, f, indent=2)
+        
+        logger.info(f"parse_csv completed: {len(findings)} findings written to {output_path}")
+        
+        # Return ONLY metadata (small response for Genesis Agent)
+        return {
+            "success": True,
+            "output_filename": output_filename,
+            "source_file": Path(filepath).name,
+            "count": len(findings),
+            "message": f"Successfully parsed {len(findings)} findings from {Path(filepath).name}"
+        }
     except Exception as e:
         logger.error(f"parse_csv error: {e}", exc_info=True)
         return {
@@ -91,14 +153,61 @@ def parse_csv(filepath: str) -> dict:
         }
 
 
-# Expose the ASGI application using FastMCP's built-in method
-# This returns a proper Starlette/FastAPI ASGI app that handles:
-# - MCP protocol routing
-# - SSE (Server-Sent Events) for streaming
-# - JSON-RPC 2.0 message handling
-# - Automatic tool discovery
-app = mcp.http_app(path="/mcp")
+# Create REST API for Streamlit file downloads
+rest_api = FastAPI(title="ARES MCP REST API", version="1.3.0")
 
-logger.info("ARES MCP Server initialized with FastMCP")
-logger.info("Tools registered: parse_ckl, parse_csv")
-logger.info("ASGI app exposed at /mcp endpoint")
+@rest_api.get("/files/{filename}")
+async def serve_file(filename: str):
+    """
+    Serve parsed JSON files to Streamlit.
+    
+    Streamlit workflow:
+    1. Call Genesis Agent → Agent calls MCP tool → File written to /data/output/
+    2. Agent returns metadata with filename
+    3. Streamlit downloads: GET /api/files/{filename}
+    
+    Args:
+        filename: Name of parsed JSON file (e.g., 'rhel8-prestige-auto_parsed.json')
+        
+    Returns:
+        JSON file with full findings data
+    """
+    file_path = Path("/data/output") / filename
+    
+    if not file_path.exists():
+        logger.error(f"File not found: {file_path}")
+        raise HTTPException(status_code=404, detail=f"File not found: {filename}")
+    
+    logger.info(f"Serving file: {file_path}")
+    return FileResponse(file_path, media_type="application/json")
+
+@rest_api.get("/health")
+async def health_check():
+    """Health check endpoint for monitoring."""
+    return {
+        "status": "healthy",
+        "version": "1.3.0",
+        "services": {
+            "mcp_protocol": "operational",
+            "rest_api": "operational"
+        }
+    }
+
+# Combine MCP and REST endpoints
+# Genesis agents use /mcp (MCP protocol via SSE/JSON-RPC)
+# Streamlit uses /api (REST API for file downloads)
+app = Starlette(routes=[
+    Mount("/mcp", app=mcp.http_app(path="")),  # MCP protocol endpoint
+    Mount("/api", app=rest_api),  # REST API endpoint
+])
+
+logger.info("="*60)
+logger.info("ARES MCP Server v1.3.0 Initialized")
+logger.info("="*60)
+logger.info("MCP Tools registered: parse_ckl, parse_csv")
+logger.info("Endpoints:")
+logger.info("  - /mcp: MCP protocol (for Genesis agents)")
+logger.info("  - /api/files/{filename}: File serving (for Streamlit)")
+logger.info("  - /api/health: Health check")
+logger.info("Output directory: /data/output")
+logger.info("="*60)

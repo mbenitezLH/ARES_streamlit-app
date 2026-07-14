@@ -1,12 +1,25 @@
 # ARES STIG Parser MCP Server
 
+**Version:** 1.3.0  
+**Architecture:** File-based data transfer with dual endpoints
+
 Model Context Protocol (MCP) server for parsing STIG compliance scan outputs from any tool (CKL/CSV formats) to a normalized Finding schema. Designed for AI-powered compliance automation with Genesis.
 
 ## What This MCP Server Does
 
 **Tools Exposed:**
-- `parse_ckl` - Parse CKL (Checklist XML) files to normalized Finding schema
-- `parse_csv` - Parse CSV files from any STIG tool to normalized Finding schema
+- `parse_ckl` - Parse CKL (Checklist XML) files, write to JSON, return metadata only
+- `parse_csv` - Parse CSV files from any STIG tool, write to JSON, return metadata only
+
+**REST API:**
+- `GET /api/files/{filename}` - Download parsed JSON files (for Streamlit)
+- `GET /api/health` - Health check endpoint
+
+**Architecture (v1.3.0):**
+- MCP tools write full findings to `/data/output/{filename}_parsed.json`
+- Return only metadata (~200 bytes) to Genesis agents (avoids LLM truncation)
+- Streamlit downloads full JSON files via HTTP REST API
+- Dual endpoints: `/mcp` (MCP protocol) + `/api` (REST API)
 
 **Use Case:** Enable Genesis AI agents to ingest STIG scan results from multiple tools (PreSTIGe, evaluate-STIG, SCAP Compliance Checker, etc.) in a unified format for automated reconciliation and validation.
 
@@ -26,9 +39,9 @@ Model Context Protocol (MCP) server for parsing STIG compliance scan outputs fro
    - MCP server will be visible to this org
 
 3. **Container Image** (✅ Already Done)
-   - Location: `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2`
-   - Size: ~184 MB
-   - Status: Pushed and ready
+   - Location: `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0`
+   - Size: ~190 MB
+   - Status: Built and ready to push
 
 4. **OpenShift CLI (`oc`)**
    - Download from: https://pcell.ai.us.lmco.com
@@ -76,7 +89,7 @@ spec:
 ```
 
 **Everything else is already configured:**
-- ✅ Image URL: `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2`
+- ✅ Image URL: `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0`
 - ✅ Labels for Genesis discovery: `factory.ai/resource-type: mcp`
 - ✅ Genesis org: `ARES - AI Intern Challenge`
 - ✅ MCP path: `/mcp`
@@ -123,21 +136,24 @@ If you make code changes and need to rebuild:
 ```bash
 # 1. Rebuild container
 cd mcp_server
-podman build -t ares-mcp-server:1.0.2 .
+podman build -t ares-mcp-server:1.3.0 .
 
 # 2. Tag for GitLab
-podman tag ares-mcp-server:1.0.2 registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2
+podman tag ares-mcp-server:1.3.0 registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0
 
 # 3. Login to GitLab registry (if not already logged in)
-podman login registry.gitlab.us.lmco.com:443
+podman login --tls-verify=false registry.gitlab.us.lmco.com:443
 # Username: e485025
 # Password: [Your GitLab PAT]
 
 # 4. Push to GitLab
-podman push --tls-verify=false registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2
+podman push --tls-verify=false registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0
 
-# 5. Restart the deployment in OpenShift
-oc rollout restart ksvc/ares-stig-parser
+# 5. Apply updated ksvc.yml (if image tag changed)
+oc apply -f ksvc.yml
+
+# 6. Watch rollout
+oc get ksvc ares-stig-parser -w
 ```
 
 **Note:** Use `--tls-verify=false` flag with Podman to handle corporate SSL inspection.
@@ -241,7 +257,7 @@ This opens a web UI where you can:
 1. Verify registry configured in Panel: `Settings` → `Image Registries`
 2. Check image pull secret exists: `oc get secrets`
 3. Verify secret name matches ksvc.yml: `spec.template.spec.imagePullSecrets[].name`
-4. Test manual pull: `podman pull registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.0.2`
+4. Test manual pull: `podman pull --tls-verify=false registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0`
 
 ### Issue: Pod stuck in "Not Ready"
 
@@ -250,7 +266,7 @@ This opens a web UI where you can:
 **Solution:**
 1. Check logs: `oc logs -l app=ares-stig-parser`
 2. Check events: `oc get events | grep ares-stig-parser`
-3. Verify container starts locally: `podman run -p 8000:8000 ares-mcp-server:1.0.2`
+3. Verify container starts locally: `podman run -p 8000:8000 ares-mcp-server:1.3.0`
 
 ---
 

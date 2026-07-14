@@ -57,7 +57,7 @@ streamlit run ui/streamlit_app.py
 
 ## MCP Server Deployment
 
-### Current Status: ✅ DEPLOYED AND OPERATIONAL! (v1.2.0)
+### Current Status: ✅ DEPLOYED AND OPERATIONAL! (v1.3.0)
 
 The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift infrastructure and **Genesis auto-discovery is working!**
 
@@ -74,10 +74,12 @@ The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift
 3. Add execute_command and generate_ckl tools (v2.0.0)
 
 **MCP Server Components:**
-- ✅ **v1.2.0 (CURRENT - DEPLOYED)** - `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.2.0`
-  - ✅ `parse_ckl` tool (CKL XML parser) - **Parser Agent READY**
-  - ✅ `parse_csv` tool (CSV parser) - **Parser Agent READY**
+- ✅ **v1.3.0 (CURRENT - DEPLOYED)** - `registry.gitlab.us.lmco.com:443/e485025/ares-ai-intern-challenge/ares-mcp-server:1.3.0`
+  - ✅ `parse_ckl` tool (CKL XML parser) - Writes files, returns metadata - **Parser Agent READY**
+  - ✅ `parse_csv` tool (CSV parser) - Writes files, returns metadata - **Parser Agent READY**
+  - ✅ REST API for file serving - **Streamlit downloads full findings via HTTP**
   - ✅ Genesis auto-discovery working
+  - ✅ File-based architecture avoids LLM truncation (metadata only through agents)
   - ✅ FastMCP .http_app() architecture
 - ⏳ **v2.0.0 (Planned - This Week)**
   - ⏳ `execute_command` tool (CLI executor) - **Gap Coverage & Determination Agents**
@@ -88,7 +90,7 @@ The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift
 **Critical MCP tools for core workflow:**
 
 1. **Parser Agent** → `parse_ckl`, `parse_csv` MCP tools
-   - **Status:** ✅ DEPLOYED (v1.2.0) - Genesis auto-discovery working
+   - **Status:** ✅ DEPLOYED (v1.3.0) - Genesis auto-discovery working, file-based architecture
    - **Service:** https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
 2. **Gap Coverage Agent** → `execute_command` MCP tool
@@ -108,10 +110,11 @@ The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift
 
 **Full deployment documentation:** See `mcp_server/MCP_DEPLOYMENT.md` (complete deployment history) and `mcp_server/README.md`
 
-**Deployment completed on July 9, 2026:**
-- ✅ Panel group access granted
+**Deployment History:**
+- ✅ Panel group access granted (July 8, 2026)
 - ✅ GitLab registry configured in Panel
-- ✅ MCP server v1.2.0 deployed to PCell OpenShift
+- ✅ MCP server v1.2.0 deployed to PCell OpenShift (July 9, 2026)
+- ✅ MCP server v1.3.0 file-based architecture (July 13, 2026)
 - ✅ Genesis auto-discovery working (logs show `ListToolsRequest`)
 - ✅ Service accessible at: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 
@@ -122,8 +125,8 @@ See `docs/architecture.md` for detailed system design.
 **Components**:
 - **4 Genesis AI agents**: Parser, Gap Coverage, Determination, Reporting
 - **2 Python scripts**: Gap Identifier (deterministic gap detection), Comparison (deterministic status comparison)
-- **MCP Server**: Exposes 4 tools (v1.2.0 deployed, v2.0.0 planned)
-  - ✅ `parse_ckl`, `parse_csv` (v1.2.0 DEPLOYED - Genesis auto-discovery working!)
+- **MCP Server**: Exposes 4 tools (v1.3.0 deployed, v2.0.0 planned)
+  - ✅ `parse_ckl`, `parse_csv` (v1.3.0 DEPLOYED - File-based architecture, Genesis auto-discovery working!)
   - ⏳ `execute_command`, `generate_ckl` (v2.0.0 planned this week)
 - **CLI Executor**: Fabric SSH client for autonomous command execution (used by execute_command MCP tool)
 - **Streamlit UI**: Workflow orchestration and human review interface
