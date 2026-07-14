@@ -114,9 +114,17 @@ The ARES MCP Server is **successfully deployed** to AI Factory's PCell OpenShift
 - ✅ Panel group access granted (July 8, 2026)
 - ✅ GitLab registry configured in Panel
 - ✅ MCP server v1.2.0 deployed to PCell OpenShift (July 9, 2026)
-- ✅ MCP server v1.3.0 file-based architecture (July 13, 2026)
+- ✅ MCP server v1.3.0 file-based architecture (July 14, 2026 12:55 PM - FULLY TESTED)
 - ✅ Genesis auto-discovery working (logs show `ListToolsRequest`)
 - ✅ Service accessible at: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
+- ✅ File INPUT working: Upload endpoint accepts CKL/CSV files from Streamlit (POST /api/upload)
+- ✅ File OUTPUT working: Tools write files to /tmp/data/output/, return metadata, Streamlit downloads via REST
+- ✅ Complete workflow tested: Upload → Parse (366 findings) → Download → Gap Identifier validated
+
+**MCP Server Architecture (Dual Endpoints):**
+- `/mcp` endpoint - MCP Protocol (SSE/JSON-RPC) for Genesis agents
+- `/api` endpoint - REST API for Streamlit (upload/download/health)
+- File-based architecture avoids LLM truncation (366 findings = 1MB+ JSON)
 
 ## Architecture
 

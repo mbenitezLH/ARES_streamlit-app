@@ -430,10 +430,22 @@ spec:
 - **Duration:** ~1 hour (including research of FastMCP documentation)
 - **Key Learning:** FastMCP docs showed `.http_app()` method - should have used from start!
 
-#### v1.3.0 (File-Based Architecture + Dual Endpoints) - July 13, 2026 ⭐ CURRENT ✅ WORKING
-- **Changes:** Added file-write capability and REST API endpoints
+#### v1.3.0 (File-Based Architecture + Dual Endpoints + Upload) - July 14, 2026 12:55 PM ⭐ CURRENT ✅ FULLY TESTED
+- **Changes:** Added file-write capability, REST API endpoints, and file upload endpoint
 - **Problem Solved:** Avoided LLM truncation risk for large JSON responses (366 findings = 1MB+)
-- **Architecture:** Dual endpoints for different consumers
+- **Architecture:** Dual endpoints for different consumers + file upload from Streamlit
+- **Deployment:** Revision `ares-stig-parser-00013` (final working version)
+- **File Paths:** Using /tmp/data/ for container write permissions (not /data/)
+- **Issues Fixed During Deployment:**
+  1. WSL2 networking - Required `wsl --shutdown` and Podman machine restart
+  2. MCP path parameter - Changed from `path=""` to `path="/"` (Starlette requirement)
+  3. MCP lifespan initialization - Added `lifespan=mcp_app.lifespan` to Starlette app
+  4. Container permissions - Changed /data to /tmp/data for write access
+- **Test Results:** ✅ VALIDATED END-TO-END
+  - Upload endpoint: CKL file (2MB) uploaded successfully
+  - Parse tool: 366 findings extracted and written to JSON
+  - Download endpoint: Full JSON retrieved via REST API
+  - Gap Identifier: Successfully loaded and processed findings
   - `/mcp` - MCP protocol (SSE/JSON-RPC) for Genesis agents  
   - `/api` - REST API for Streamlit file downloads
 - **MCP Tool Changes:**
@@ -441,6 +453,7 @@ spec:
   - Return only metadata (~200 bytes): `{output_filename, count, message}`
   - Genesis agents handle small metadata (no truncation risk)
 - **New REST Endpoints:**
+  - `POST /api/upload` - Upload CKL/CSV files from Streamlit to /tmp/data/input/
   - `GET /api/files/{filename}` - Serve parsed JSON files to Streamlit
   - `GET /api/health` - Health check endpoint
 - **Network Testing:** Confirmed local Streamlit CAN reach OpenShift HTTPS endpoints
@@ -476,8 +489,9 @@ spec:
   - ✅ Full data retrieval via HTTP (fast, reliable)
   - ✅ Audit trail (files persist on OpenShift)
   - ✅ Future-proof for CLI Executor and CKL Generator tools
-- **Status:** **PRODUCTION READY**
-- **Next Deployment:** Will be v1.3.0 to PCell OpenShift
+- **Status:** ✅ **COMPLETE - File INPUT and OUTPUT Both Working**
+- **Workflow Validated:** Upload → Parse → Download → Gap Identifier (end-to-end tested)
+- **Next Deployment:** v2.0.0 with execute_command and generate_ckl tools
 
 ### Total Debugging Time: ~8 hours over 4 days (v1.0-v1.3)
 ### Current Solution: File-based architecture with dual endpoints

@@ -1384,14 +1384,17 @@ BLACKLIST = [
 **Resolution:** Panel group access granted July 8, MCP server v1.2.0 deployed July 9, v1.3.0 deployed July 13
 
 **What's now operational:**
-- ✅ MCP server v1.3.0 deployed to PCell OpenShift (Knative Service)
+- ✅ MCP server v1.3.0 deployed to PCell OpenShift (Knative Service) - Revision 00013
 - ✅ File-based architecture: Tools write files + return metadata only (avoids LLM truncation)
-- ✅ Dual endpoints: /mcp (Genesis agents) + /api (Streamlit file downloads)
+- ✅ Dual endpoints: /mcp (Genesis agents) + /api (Streamlit file downloads + uploads)
 - ✅ Genesis auto-discovery confirmed working (logs show `ListToolsRequest` processing)
 - ✅ Parser tools accessible: `parse_ckl`, `parse_csv`
-- ✅ REST API for file serving: GET /api/files/{filename}
+- ✅ REST API endpoints:
+  - POST /api/upload - Upload CKL/CSV files from Streamlit to /tmp/data/input/
+  - GET /api/files/{filename} - Download parsed JSON files
+  - GET /api/health - Health check
 - ✅ Service URL: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
-- ✅ Old v1.0.2 registry entry removed (Genesis shows only Panel deployment)
+- ✅ Complete workflow tested: Upload (2MB CKL) → Parse (366 findings) → Download → Gap Identifier validated
 - ✅ FastMCP architecture with `.http_app()` method (proper ASGI app)
 
 **Current MCP Tool Status:**
@@ -1527,18 +1530,19 @@ BLACKLIST = [
 
 **Project**: ARES (Automated Reconciliation and Evidence for STIGs)  
 **Team**: Roman Di Domizio, Matthew, Miguel  
-**Last Updated**: July 13, 2026 (9:00 PM)  
-**Status**: Active Development - Day 11 (3 days remaining)  
+**Last Updated**: July 14, 2026 (12:55 PM)  
+**Status**: Active Development - Day 12 (2 days remaining)  
 **Competition**: LM AI Intern Challenge 2026  
 **Submission Deadline**: July 16, 2026 (End of Day)
 
 **Current Progress:**
-- ✅ 75% infrastructure complete
-  - ✅ MCP server v1.3.0 DEPLOYED to PCell OpenShift (File-based architecture!)
+- ✅ 80% infrastructure complete
+  - ✅ MCP server v1.3.0 DEPLOYED and FULLY TESTED (File-based architecture working!)
   - ✅ Parser tools operational: parse_ckl, parse_csv (write files + return metadata)
-  - ✅ REST API for file serving: GET /api/files/{filename}
+  - ✅ REST API complete: POST /api/upload, GET /api/files/{filename}, GET /api/health
+  - ✅ End-to-end workflow validated: Upload (2MB CKL) → Parse (366 findings) → Download → Gap Identifier
   - ✅ CLI executor complete (1,126 passing tests)
-  - ✅ All agent prompts finalized
+  - ✅ All agent prompts finalized (Parser updated for upload workflow)
   - ✅ Gap Identifier and Comparison scripts ready
 - 🚧 Streamlit UI in progress (Matthew & Miguel)
 - ⏳ Remaining: Genesis agent creation, RAG upload, execute_command/generate_ckl tools (v2.0.0), integration testing, demo recording

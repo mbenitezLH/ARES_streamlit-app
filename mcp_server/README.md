@@ -12,14 +12,21 @@ Model Context Protocol (MCP) server for parsing STIG compliance scan outputs fro
 - `parse_csv` - Parse CSV files from any STIG tool, write to JSON, return metadata only
 
 **REST API:**
+- `POST /api/upload` - Upload CKL/CSV files from Streamlit (writes to /tmp/data/input/)
 - `GET /api/files/{filename}` - Download parsed JSON files (for Streamlit)
 - `GET /api/health` - Health check endpoint
 
 **Architecture (v1.3.0):**
-- MCP tools write full findings to `/data/output/{filename}_parsed.json`
+- Streamlit uploads files via POST /api/upload → stored at /tmp/data/input/
+- Genesis agents call MCP parse tools with filepath
+- MCP tools write full findings to `/tmp/data/output/{filename}_parsed.json`
 - Return only metadata (~200 bytes) to Genesis agents (avoids LLM truncation)
 - Streamlit downloads full JSON files via HTTP REST API
-- Dual endpoints: `/mcp` (MCP protocol) + `/api` (REST API)
+
+**Dual Endpoints Explained:**
+- `/mcp` - MCP Protocol (SSE/JSON-RPC) for Genesis agents to discover and call tools
+- `/api` - REST API (HTTP) for Streamlit file upload/download
+- Both mounted on same server using Starlette routing, serve different consumers
 
 **Use Case:** Enable Genesis AI agents to ingest STIG scan results from multiple tools (PreSTIGe, evaluate-STIG, SCAP Compliance Checker, etc.) in a unified format for automated reconciliation and validation.
 

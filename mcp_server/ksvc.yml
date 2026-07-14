@@ -15,7 +15,7 @@ spec:
     metadata:
       annotations:
         autoscaling.knative.dev/min-scale: "1"
-        deployment-timestamp: "2026-07-14T09:08:00Z"
+        deployment-timestamp: "2026-07-14T12:50:00Z"
     spec:
       imagePullSecrets:
         - name: abundant-moth

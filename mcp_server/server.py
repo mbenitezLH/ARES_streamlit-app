@@ -16,7 +16,7 @@ Version: 1.3.0
 """
 
 from fastmcp import FastMCP
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.applications import Starlette
 from starlette.routing import Mount
@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import logging
 from datetime import datetime
+import shutil
 
 from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
@@ -40,7 +41,7 @@ mcp = FastMCP("ares-mcp-server")
 
 # Register MCP Tools using @mcp.tool() decorator
 @mcp.tool()
-def parse_ckl(filepath: str, output_dir: str = "/data/output") -> dict:
+def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
     """
     Parse CKL (Checklist XML) file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
@@ -97,7 +98,7 @@ def parse_ckl(filepath: str, output_dir: str = "/data/output") -> dict:
 
 
 @mcp.tool()
-def parse_csv(filepath: str, output_dir: str = "/data/output") -> dict:
+def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
     """
     Parse CSV file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
@@ -156,6 +157,48 @@ def parse_csv(filepath: str, output_dir: str = "/data/output") -> dict:
 # Create REST API for Streamlit file downloads
 rest_api = FastAPI(title="ARES MCP REST API", version="1.3.0")
 
+@rest_api.post("/upload")
+async def upload_file(file: UploadFile):
+    """
+    Upload CKL or CSV file from Streamlit for parsing.
+    
+    Workflow:
+    1. Streamlit user uploads CKL/CSV file
+    2. Streamlit calls: POST /api/upload (with file data)
+    3. MCP server writes to /data/input/{filename}
+    4. Streamlit calls Genesis Agent with filepath: '/data/input/{filename}'
+    5. Agent calls MCP parse tool → file written to /data/output/
+    6. Streamlit downloads parsed file via GET /api/files/{parsed_filename}
+    
+    Args:
+        file: Uploaded file (CKL XML or CSV)
+        
+    Returns:
+        Success status, filename, and full path for Genesis agent
+    """
+    try:
+        # Ensure input directory exists (use /tmp for container write permissions)
+        input_dir = Path("/tmp/data/input")
+        input_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Write uploaded file to input directory
+        file_path = input_dir / file.filename
+        with open(file_path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        
+        logger.info(f"File uploaded successfully: {file_path} ({file.size} bytes)")
+        
+        return {
+            "success": True,
+            "filename": file.filename,
+            "path": str(file_path),
+            "size_bytes": file.size,
+            "message": f"File uploaded successfully: {file.filename}"
+        }
+    except Exception as e:
+        logger.error(f"File upload failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"File upload failed: {str(e)}")
+
 @rest_api.get("/files/{filename}")
 async def serve_file(filename: str):
     """
@@ -172,7 +215,7 @@ async def serve_file(filename: str):
     Returns:
         JSON file with full findings data
     """
-    file_path = Path("/data/output") / filename
+    file_path = Path("/tmp/data/output") / filename
     
     if not file_path.exists():
         logger.error(f"File not found: {file_path}")
