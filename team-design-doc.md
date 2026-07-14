@@ -736,8 +736,8 @@ These are **not** implementation priorities for the MVP deadline, but demonstrat
 
 ### Python Component Specifications
 
-#### 8. MCP Server (Python - Priority 1) ✅ DEPLOYED v1.2.0
-**Purpose**: Parse CKL and CSV scan outputs (NO CKLB in MVP)
+#### 8. MCP Server (Python - Priority 1) ✅ DEPLOYED v1.3.0
+**Purpose**: Parse CKL and CSV scan outputs with file-based architecture (NO CKLB in MVP)
 
 **Location**: `mcp_server/`
 **Deployment**: PCell OpenShift (Knative Service)
@@ -1381,12 +1381,15 @@ BLACKLIST = [
 
 ### ✅ RESOLVED: MCP Server Successfully Deployed (July 9, 2026)
 
-**Resolution:** Panel group access granted July 8, MCP server v1.2.0 deployed to PCell July 9
+**Resolution:** Panel group access granted July 8, MCP server v1.2.0 deployed July 9, v1.3.0 deployed July 13
 
 **What's now operational:**
-- ✅ MCP server v1.2.0 deployed to PCell OpenShift (Knative Service)
+- ✅ MCP server v1.3.0 deployed to PCell OpenShift (Knative Service)
+- ✅ File-based architecture: Tools write files + return metadata only (avoids LLM truncation)
+- ✅ Dual endpoints: /mcp (Genesis agents) + /api (Streamlit file downloads)
 - ✅ Genesis auto-discovery confirmed working (logs show `ListToolsRequest` processing)
 - ✅ Parser tools accessible: `parse_ckl`, `parse_csv`
+- ✅ REST API for file serving: GET /api/files/{filename}
 - ✅ Service URL: https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com
 - ✅ Old v1.0.2 registry entry removed (Genesis shows only Panel deployment)
 - ✅ FastMCP architecture with `.http_app()` method (proper ASGI app)
@@ -1394,7 +1397,8 @@ BLACKLIST = [
 **Current MCP Tool Status:**
 
 **Parser Agent:** ✅ READY
-- Tools: `parse_ckl`, `parse_csv` (v1.2.0 - DEPLOYED and operational)
+- Tools: `parse_ckl`, `parse_csv` (v1.3.0 - DEPLOYED and operational)
+- Architecture: File-based - writes to /data/output/, returns metadata only
 - Status: Genesis connector catalog shows both tools
 - Purpose: Normalize CKL XML and CSV scan files to common Finding schema
 
@@ -1523,15 +1527,16 @@ BLACKLIST = [
 
 **Project**: ARES (Automated Reconciliation and Evidence for STIGs)  
 **Team**: Roman Di Domizio, Matthew, Miguel  
-**Last Updated**: July 9, 2026 (2:30 PM)  
-**Status**: Active Development - Day 7 (7 days remaining)  
+**Last Updated**: July 13, 2026 (9:00 PM)  
+**Status**: Active Development - Day 11 (3 days remaining)  
 **Competition**: LM AI Intern Challenge 2026  
 **Submission Deadline**: July 16, 2026 (End of Day)
 
 **Current Progress:**
 - ✅ 75% infrastructure complete
-  - ✅ MCP server v1.2.0 DEPLOYED to PCell OpenShift (Genesis auto-discovery working!)
-  - ✅ Parser tools operational: parse_ckl, parse_csv
+  - ✅ MCP server v1.3.0 DEPLOYED to PCell OpenShift (File-based architecture!)
+  - ✅ Parser tools operational: parse_ckl, parse_csv (write files + return metadata)
+  - ✅ REST API for file serving: GET /api/files/{filename}
   - ✅ CLI executor complete (1,126 passing tests)
   - ✅ All agent prompts finalized
   - ✅ Gap Identifier and Comparison scripts ready
