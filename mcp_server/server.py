@@ -197,7 +197,7 @@ async def health_check():
 # Genesis agents use /mcp (MCP protocol via SSE/JSON-RPC)
 # Streamlit uses /api (REST API for file downloads)
 app = Starlette(routes=[
-    Mount("/mcp", app=mcp.http_app(path="")),  # MCP protocol endpoint
+    Mount("/mcp", app=mcp.http_app(path="/")),  # MCP protocol endpoint
     Mount("/api", app=rest_api),  # REST API endpoint
 ])
 
