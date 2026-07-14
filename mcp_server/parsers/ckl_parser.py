@@ -22,7 +22,9 @@ from ..schemas.finding_schema import Finding
 
 class CKLParser(BaseParser):
     """Parse CKL (Checklist XML) files from any STIG tool."""
-    
+
+    _temp_suffix = ".ckl"
+
     def parse(self, filepath: str) -> List[Finding]:
         """Parse CKL (XML) file to normalized findings.
         
