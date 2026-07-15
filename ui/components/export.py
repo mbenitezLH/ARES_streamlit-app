@@ -4,16 +4,24 @@ Export Component
 Generates downloadable files from the final reconciled findings:
 - CSV: All findings with ARES verdicts, confidence, evidence
 - JSON: Full structured report with all pipeline outputs
-- CKL (stretch): STIG Viewer-compatible XML
+- CKL: STIG Viewer-compatible XML via shared CKLGenerator
 """
 
 import csv
 import json
 import io
+import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List
 
 import streamlit as st
+
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from mcp_server.generators.ckl_generator import CKLGenerator
 
 
 def render_export():
@@ -120,68 +128,23 @@ def _generate_json(report: Dict, decisions: Dict) -> bytes:
 
 
 def _generate_ckl(findings: List[Dict], decisions: Dict) -> bytes:
-    """Generate a STIG Viewer-compatible CKL XML file."""
+    """Generate a STIG Viewer-compatible CKL XML file via shared CKLGenerator."""
     findings_with_decisions = _apply_decisions(findings, decisions)
 
-    lines = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        "<CHECKLIST>",
-        "  <ASSET>",
-        "    <ROLE>None</ROLE>",
-        "    <ASSET_TYPE>Computing</ASSET_TYPE>",
-        "    <HOST_NAME>rhel8-stig-lab</HOST_NAME>",
-        "    <HOST_IP>10.0.2.15</HOST_IP>",
-        "    <MARKING>CUI</MARKING>",
-        "  </ASSET>",
-        "  <STIGS>",
-        "    <iSTIG>",
-        "      <STIG_INFO>",
-        '        <SI_DATA><SID_NAME>title</SID_NAME><SID_DATA>RHEL 8 STIG</SID_DATA></SI_DATA>',
-        '        <SI_DATA><SID_NAME>version</SID_NAME><SID_DATA>V2R7</SID_DATA></SI_DATA>',
-        f'        <SI_DATA><SID_NAME>releaseinfo</SID_NAME><SID_DATA>ARES Reconciled {_timestamp()}</SID_DATA></SI_DATA>',
-        "      </STIG_INFO>",
-    ]
+    metadata = {
+        "stig_title": "Red Hat Enterprise Linux 8 Security Technical Implementation Guide",
+        "version": "2",
+        "releaseinfo": f"ARES Reconciled {_timestamp()}",
+        "stigid": "RHEL_8_STIG",
+    }
+    asset_info = {
+        "host_name": "rhel8-stig-lab",
+        "host_ip": "10.0.2.15",
+    }
 
-    for f in findings_with_decisions:
-        vuln_id = f.get("vuln_id", "")
-        rule_id = f.get("rule_id", "")
-        severity = _ckl_severity(f.get("severity", "medium"))
-        status = _ckl_status(f.get("final_status", "Not_Reviewed"))
-        confidence = f.get("confidence_score", "")
-        source = f.get("source", "")
-
-        comment = f"ARES reconciled (source: {source}, confidence: {confidence}%)"
-        decision = decisions.get(vuln_id, "")
-        if decision:
-            comment += f" | Human decision: {decision}"
-
-        lines.extend([
-            "      <VULN>",
-            "        <STIG_DATA>",
-            "          <VULN_ATTRIBUTE>Vuln_Num</VULN_ATTRIBUTE>",
-            f"          <ATTRIBUTE_DATA>{_xml_escape(vuln_id)}</ATTRIBUTE_DATA>",
-            "        </STIG_DATA>",
-            "        <STIG_DATA>",
-            "          <VULN_ATTRIBUTE>Rule_ID</VULN_ATTRIBUTE>",
-            f"          <ATTRIBUTE_DATA>{_xml_escape(rule_id)}</ATTRIBUTE_DATA>",
-            "        </STIG_DATA>",
-            "        <STIG_DATA>",
-            "          <VULN_ATTRIBUTE>Severity</VULN_ATTRIBUTE>",
-            f"          <ATTRIBUTE_DATA>{severity}</ATTRIBUTE_DATA>",
-            "        </STIG_DATA>",
-            f"        <STATUS>{status}</STATUS>",
-            f"        <FINDING_DETAILS>ARES validated via CLI execution</FINDING_DETAILS>",
-            f"        <COMMENTS>{_xml_escape(comment)}</COMMENTS>",
-            "      </VULN>",
-        ])
-
-    lines.extend([
-        "    </iSTIG>",
-        "  </STIGS>",
-        "</CHECKLIST>",
-    ])
-
-    return "\n".join(lines).encode("utf-8")
+    generator = CKLGenerator()
+    xml_str = generator.generate(findings_with_decisions, metadata, asset_info)
+    return xml_str.encode("utf-8")
 
 
 def _apply_decisions(findings: List[Dict], decisions: Dict) -> List[Dict]:
@@ -199,34 +162,6 @@ def _apply_decisions(findings: List[Dict], decisions: Dict) -> List[Dict]:
             updated["human_override"] = False
         result.append(updated)
     return result
-
-
-def _ckl_severity(severity: str) -> str:
-    """Map severity to CKL format."""
-    mapping = {"high": "high", "medium": "medium", "low": "low", "CAT I": "high", "CAT II": "medium", "CAT III": "low"}
-    return mapping.get(severity, "medium")
-
-
-def _ckl_status(status: str) -> str:
-    """Map ARES status to CKL STATUS values."""
-    mapping = {
-        "Open": "Open",
-        "NotAFinding": "NotAFinding",
-        "Not_Applicable": "Not_Applicable",
-        "Not_Reviewed": "Not_Reviewed",
-    }
-    return mapping.get(status, "Not_Reviewed")
-
-
-def _xml_escape(text: str) -> str:
-    """Escape special XML characters."""
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&apos;")
-    )
 
 
 def _timestamp() -> str:
