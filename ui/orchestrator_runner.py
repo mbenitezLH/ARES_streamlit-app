@@ -16,10 +16,16 @@ import json
 import sys
 import time
 import logging
+import os
 from pathlib import Path
 from typing import Dict, Any, List
 
 import streamlit as st
+import requests
+import urllib3
+
+# Disable SSL warnings for self-signed certs
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Add project root to path for imports
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -42,6 +48,12 @@ from ui.mock_data import (
 )
 
 logger = logging.getLogger(__name__)
+
+# MCP Server Configuration
+MCP_SERVER_URL = os.environ.get(
+    'MCP_SERVER_URL',
+    'https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com'
+)
 
 # MCP tools each agent is allowed to call autonomously
 AGENT_TOOLS = {
@@ -213,8 +225,15 @@ def _parse_files_locally(
 
 def _run_parser(use_mock: bool) -> Dict[str, Any]:
     """
-    Run Parser Agent step.
-
+    Run Parser Agent step with full MCP workflow.
+    
+    Production workflow (use_mock=False):
+    1. Upload files to MCP server (POST /api/upload)
+    2. Call Genesis Parser Agent with file paths
+    3. Agent calls MCP parse tools → files written to /tmp/data/output/
+    4. Download parsed JSON files (GET /api/files/{filename})
+    5. Return combined findings
+    
     If parser_output already exists in session state (e.g., from "Use Sample Data"),
     just return it. Otherwise, call the agent or use mock.
     """
@@ -224,8 +243,7 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         return existing
 
     if use_mock:
-        import json
-
+        # Demo mode: Load pre-canned sample data
         sample_path = PROJECT_ROOT / "mcp_server" / "example_parser_output.json"
         if not sample_path.exists():
             raise FileNotFoundError(
@@ -235,16 +253,132 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         with open(sample_path) as f:
             return json.load(f)
     else:
+        # Production mode: Full MCP workflow
+        logger.info("Parser: Starting production MCP workflow")
         uploaded = st.session_state.get("uploaded_files", {})
-        tool1_name = uploaded.get("tool1_name", "")
-        tool2_name = uploaded.get("tool2_name", "")
-        tool1_content = (uploaded.get("tool1_bytes") or b"").decode(
-            "utf-8", errors="replace"
+        
+        if not uploaded or not uploaded.get("tool1_bytes") or not uploaded.get("tool2_bytes"):
+            raise ValueError("No uploaded files found in session state")
+        
+        tool1_name = uploaded["tool1_name"]
+        tool2_name = uploaded["tool2_name"]
+        tool1_bytes = uploaded["tool1_bytes"]
+        tool2_bytes = uploaded["tool2_bytes"]
+        
+        # Step 1: Upload both files to MCP server
+        logger.info(f"Uploading {tool1_name} to MCP server...")
+        files1 = {'file': (tool1_name, tool1_bytes)}
+        upload1_response = requests.post(
+            f"{MCP_SERVER_URL}/api/upload",
+            files=files1,
+            verify=False,
+            timeout=60
         )
-        tool2_content = (uploaded.get("tool2_bytes") or b"").decode(
-            "utf-8", errors="replace"
+        upload1_response.raise_for_status()
+        upload1 = upload1_response.json()
+        logger.info(f"Tool1 uploaded: {upload1['path']}")
+        
+        logger.info(f"Uploading {tool2_name} to MCP server...")
+        files2 = {'file': (tool2_name, tool2_bytes)}
+        upload2_response = requests.post(
+            f"{MCP_SERVER_URL}/api/upload",
+            files=files2,
+            verify=False,
+            timeout=60
         )
-        return _parse_files_locally(tool1_name, tool1_content, tool2_name, tool2_content)
+        upload2_response.raise_for_status()
+        upload2 = upload2_response.json()
+        logger.info(f"Tool2 uploaded: {upload2['path']}")
+        
+        # Step 2: Call Genesis Parser Agent with file paths
+        client = _get_client()
+        agent_id = AGENT_IDS["parser"]
+        if not agent_id:
+            raise GenesisAgentError(
+                "ARES_PARSER_AGENT_ID not configured. "
+                "Set it in .env or environment variables."
+            )
+        
+        # Prepare prompt for Genesis Parser Agent
+        prompt = json.dumps({
+            "action": "parse_scan_files",
+            "mcp_server_url": MCP_SERVER_URL,
+            "tool1_filepath": upload1['path'],
+            "tool2_filepath": upload2['path'],
+            "tool1_filename": tool1_name,
+            "tool2_filename": tool2_name,
+        }, indent=2)
+        
+        logger.info("Calling Genesis Parser Agent...")
+        try:
+            # Call agent with auto-approve for parse tools
+            agent_response = client.call_agent(
+                agent_id=agent_id,
+                prompt=prompt,
+                auto_approve_tools=AGENT_TOOLS["parser"],
+                timeout=120
+            )
+            logger.info(f"Parser Agent response: {agent_response[:200]}...")
+            
+            # Try to parse as JSON (agent should return metadata with filenames)
+            try:
+                metadata = json.loads(agent_response)
+            except json.JSONDecodeError:
+                # If agent returns text, extract filenames from upload response
+                logger.warning("Agent response is not JSON, using fallback filenames")
+                metadata = {
+                    "tool1_output_filename": Path(upload1['path']).stem + "_parsed.json",
+                    "tool2_output_filename": Path(upload2['path']).stem + "_parsed.json",
+                }
+        except Exception as e:
+            logger.error(f"Parser Agent call failed: {e}")
+            # Fallback: Parse files locally
+            logger.warning("Falling back to local parsing...")
+            tool1_content = tool1_bytes.decode("utf-8", errors="replace")
+            tool2_content = tool2_bytes.decode("utf-8", errors="replace")
+            return _parse_files_locally(tool1_name, tool1_content, tool2_name, tool2_content)
+        
+        # Step 3: Download parsed files from MCP server
+        parsed1_filename = metadata.get('tool1_output_filename', Path(upload1['path']).stem + "_parsed.json")
+        parsed2_filename = metadata.get('tool2_output_filename', Path(upload2['path']).stem + "_parsed.json")
+        
+        logger.info(f"Downloading parsed file: {parsed1_filename}")
+        parsed1_response = requests.get(
+            f"{MCP_SERVER_URL}/api/files/{parsed1_filename}",
+            verify=False,
+            timeout=30
+        )
+        parsed1_response.raise_for_status()
+        parsed1_data = parsed1_response.json()
+        
+        logger.info(f"Downloading parsed file: {parsed2_filename}")
+        parsed2_response = requests.get(
+            f"{MCP_SERVER_URL}/api/files/{parsed2_filename}",
+            verify=False,
+            timeout=30
+        )
+        parsed2_response.raise_for_status()
+        parsed2_data = parsed2_response.json()
+        
+        # Step 4: Extract findings and return in expected format
+        tool1_findings = parsed1_data.get('findings', [])
+        tool2_findings = parsed2_data.get('findings', [])
+        
+        logger.info(f"Parser complete: Tool1={len(tool1_findings)} findings, Tool2={len(tool2_findings)} findings")
+        
+        return {
+            "tool1_findings": tool1_findings,
+            "tool2_findings": tool2_findings,
+            "metadata": {
+                "source_tools": {
+                    "tool1": {"file": tool1_name, "count": len(tool1_findings)},
+                    "tool2": {"file": tool2_name, "count": len(tool2_findings)}
+                },
+                "parsed_at": parsed1_data.get('parsed_at'),
+                "parser_version": "1.3.0",
+                "mcp_server_url": MCP_SERVER_URL
+            }
+        }
 
 
 def _run_gap_identifier(parser_output: Dict[str, Any]) -> List[Dict]:
