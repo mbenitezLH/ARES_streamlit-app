@@ -41,18 +41,23 @@ pytest
 ### Usage
 
 ```bash
-# Start MCP server (terminal 1)
-python -m mcp_server.server
-
-# Start Streamlit UI (terminal 2)
-streamlit run ui/streamlit_app.py
+# Start Streamlit UI
+python -m streamlit run ui/streamlit_app.py
 
 # Upload scan files via UI:
 # - tool1-scan.ckl or .csv (e.g., PreSTIGe .ckl output)
 # - tool2-scan.csv (e.g., evaluate-STIG .csv output)
+# Supports: CKL+CKL, CSV+CSV, CKL+CSV, CSV+CKL
 # Note: CKLB (binary CKL) is NOT supported in MVP - CKL XML and CSV only
 
-# Workflow runs automatically, results displayed in UI
+# Workflow runs automatically:
+# 1. Upload files to MCP server
+# 2. Parser Agent processes via Genesis
+# 3. Gap Identifier detects gaps
+# 4-6. (Next: Gap Coverage, Comparison, Determination, Reporting)
+
+# After UI changes, use standardized restart:
+.\restart.ps1  # Clears Python cache and restarts Streamlit
 ```
 
 ## MCP Server Deployment
@@ -190,9 +195,17 @@ See `docs/architecture.md` for detailed system design.
 - **Matthew** - CLI Executor (complete), Streamlit UI (in progress), Genesis Agent Creation
 - **Miguel** - CLI Executor (complete), Streamlit UI (in progress), Testing
 
-**Current Status (Day 6 - July 8, 2026):**
-- Matthew & Miguel: Core CLI executor built and tested → Now building Streamlit UI
-- Roman: All agent prompts finalized → Waiting on Panel access for MCP deployment → Preparing STIG XML for Genesis RAG
+**Current Status (Day 13 - July 15, 2026):**
+- ✅ **Parser Agent + Gap Identifier**: COMPLETE and working in production!
+  - Production MCP workflow with Genesis integration
+  - All file types supported (CKL XML, CSV, all combinations)
+  - Dynamic timeouts (180s CKL, 120s CSV)
+  - Explicit tool calling (parse_ckl, parse_csv)
+  - Comprehensive UI with logs, LLM responses, download links
+  - Standardized restart method for testing (restart.ps1)
+- 🚧 **Next Steps**: Gap Coverage, Comparison, Determination, Reporting agents
+- Matthew & Miguel: CLI executor complete (1,126 passing tests), Streamlit UI foundation built
+- Roman: Parser Agent deployed, UI refinements complete, ready for next agents
 
 ## Timeline
 
@@ -203,8 +216,9 @@ See `docs/architecture.md` for detailed system design.
 **Milestones**:
 - Day 1-3: MCP Server + CLI Executor + Gap Identifier (critical path) ✅
 - Day 4-6: Agent prompts (Parser, Gap Coverage, Determination, Reporting) ✅
-- Day 7-8: Comparison Script + Streamlit UI (core workflow) 🚧
-- Day 9-10: Integration Testing + Genesis RAG Upload + Demo Video ⏳
+- Day 7-13: Parser Agent + Gap Identifier production deployment + UI refinements ✅
+- Day 14: Gap Coverage, Comparison, Determination, Reporting agents 🚧
+- Day 15-16: Integration Testing + Genesis RAG Upload + Demo Video ⏳
 - **Note:** Spot Check Agent is POST-MVP (future enhancement)
 
 See `ARES-PROJECT-CONTEXT.md` (3,285 lines) and `team-design-doc.md` (1,059 lines) for complete timeline and specifications.
@@ -212,20 +226,20 @@ See `ARES-PROJECT-CONTEXT.md` (3,285 lines) and `team-design-doc.md` (1,059 line
 ## Development
 
 **Priority-Ordered Tasks**:
-1. ✅ MCP Server (Priority 1) - parse_ckl, parse_csv built, execute_command/generate_ckl pending
+1. ✅ MCP Server (Priority 1) - v1.3.0 deployed with parse_ckl, parse_csv working in production
 2. ✅ CLI Executor (Priority 2A) - Fabric SSH, 1,126 passing tests, COMPLETE
-3. ✅ Gap Identifier Script (Priority 2B) - Deterministic gap detection, COMPLETE
-4. ✅ Parser Agent Prompt (Priority 3) - Ultra-detailed prompt ready for Genesis deployment
-5. ✅ Gap Coverage Agent Prompt (Priority 4) - Tool RAG + multi-command verification strategy
-6. ✅ Comparison Script (Priority 5) - Skeleton complete with TODOs
-7. ✅ Determination Agent Prompt (Priority 6) - Tool RAG + exhaustive verification
-8. ✅ Reporting Agent Prompt (Priority 8) - POA&M, recommendations, root cause analysis
-9. 🚧 Streamlit UI (Priority 9) - Matthew & Miguel working on workflow orchestration
-10. ⏳ Genesis RAG Upload (Priority 10) - Convert STIG XML to Markdown, upload to Genesis
-11. ⏳ Genesis Agent Creation (Priority 11) - Create 4 agents in Genesis UI with prompts
+3. ✅ Gap Identifier Script (Priority 2B) - Deterministic gap detection, COMPLETE and integrated
+4. ✅ Parser Agent (Priority 3) - DEPLOYED and working with Genesis + MCP in production!
+5. ✅ Streamlit UI Foundation (Priority 9) - Parser + Gap Identifier workflow complete with comprehensive logging
+6. ✅ UI/UX Refinements - All emojis rendering, download links, concise logs, standardized restart
+7. ⏳ Gap Coverage Agent (Priority 4) - Next to implement
+8. ⏳ Comparison Script (Priority 5) - Deterministic status comparison
+9. ⏳ Determination Agent (Priority 6) - Resolve disagreements via CLI
+10. ⏳ Reporting Agent (Priority 8) - Generate reconciled CKL
+11. ⏳ Genesis RAG Upload (Priority 10) - Convert STIG XML to Markdown, upload to Genesis
 12. ⏳ Integration Testing (Priority 12) - End-to-end validation with live CLI
 
-**Current Focus:** Streamlit UI development + awaiting Panel access for MCP deployment
+**Current Focus:** Ready to implement Gap Coverage, Comparison, Determination, and Reporting agents
 
 **Testing**:
 ```bash

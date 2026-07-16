@@ -29,7 +29,7 @@ import shutil
 
 from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
-from .schemas.finding_schema import Finding
+# Finding schema used by parsers internally, not needed here
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -41,14 +41,13 @@ mcp = FastMCP("ares-mcp-server")
 
 # Register MCP Tools using @mcp.tool() decorator
 @mcp.tool()
-def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
+def parse_ckl(filepath: str) -> dict:
     """
     Parse CKL (Checklist XML) file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CKL (XML) file
-        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
         dict with metadata: success, output_filename, count, message
@@ -62,6 +61,7 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
         # Generate output filename
         input_filename = Path(filepath).stem
         output_filename = f"{input_filename}_parsed.json"
+        output_dir = "/tmp/data/output"  # Fixed output directory
         output_path = Path(output_dir) / output_filename
         
         # Ensure output directory exists
@@ -73,7 +73,7 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
             "parsed_at": datetime.now().isoformat(),
             "parser_version": "1.3.0",
             "count": len(findings),
-            "findings": [f.dict() for f in findings]
+            "findings": [f.model_dump() for f in findings]
         }
         
         with open(output_path, 'w') as f:
@@ -98,14 +98,13 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
 
 
 @mcp.tool()
-def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
+def parse_csv(filepath: str) -> dict:
     """
     Parse CSV file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CSV file
-        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
         dict with metadata: success, output_filename, count, message
@@ -119,6 +118,7 @@ def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
         # Generate output filename
         input_filename = Path(filepath).stem
         output_filename = f"{input_filename}_parsed.json"
+        output_dir = "/tmp/data/output"  # Fixed output directory
         output_path = Path(output_dir) / output_filename
         
         # Ensure output directory exists
@@ -130,7 +130,7 @@ def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
             "parsed_at": datetime.now().isoformat(),
             "parser_version": "1.3.0",
             "count": len(findings),
-            "findings": [f.dict() for f in findings]
+            "findings": [f.model_dump() for f in findings]
         }
         
         with open(output_path, 'w') as f:

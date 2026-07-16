@@ -15,6 +15,10 @@ import os
 from typing import Any, Dict, List, Optional
 
 import requests
+import urllib3
+
+# Suppress SSL warnings when verification is disabled
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +76,23 @@ class GenesisAgentClient:
         ).rstrip("/")
         self.token = token or GENESIS_TOKEN
         self.organization = organization or GENESIS_ORG
-        self.verify = verify_ssl or SSL_CERT_FILE or True
+        
+        # SSL verification: use cert file if provided, otherwise disable verification
+        # This allows Genesis API calls to work on corporate networks without proper cert setup
+        if verify_ssl:
+            self.verify = verify_ssl
+        elif SSL_CERT_FILE:
+            import pathlib
+            cert_path = pathlib.Path(SSL_CERT_FILE)
+            if cert_path.exists():
+                self.verify = str(cert_path)
+                logger.info(f"Using SSL cert: {self.verify}")
+            else:
+                logger.warning(f"SSL_CERT_FILE set but not found: {SSL_CERT_FILE}. Disabling SSL verification.")
+                self.verify = False
+        else:
+            logger.warning("No SSL_CERT_FILE set. Disabling SSL verification for Genesis API calls.")
+            self.verify = False
 
         if not self.token:
             logger.warning(

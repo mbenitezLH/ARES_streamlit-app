@@ -14,8 +14,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from components.upload import render_upload_page
-from components.progress import render_progress
+from components.workflow import render_workflow_page
 from components.results import render_results
 
 
@@ -62,25 +61,29 @@ def render_sidebar():
 
         st.divider()
 
-        # Demo mode toggle
-        demo = st.toggle("Demo Mode", value=st.session_state.demo_mode, key="demo_toggle")
+        # Mock data mode toggle
+        demo = st.toggle("Mock Data Mode", value=st.session_state.demo_mode, key="demo_toggle")
         if demo != st.session_state.demo_mode:
             st.session_state.demo_mode = demo
         if st.session_state.demo_mode:
-            st.caption("Using sample data + mock agents for reliable demo.")
+            st.caption("Using pre-canned mock data for development/testing.")
 
         st.divider()
 
         # Workflow status
         st.markdown("**Workflow Status**")
         if not st.session_state.workflow_started:
-            st.markdown("⚪ Not started")
+            st.markdown("Not started")
+            st.progress(0, text="0 of 6 steps")
         elif st.session_state.workflow_complete:
             elapsed = st.session_state.get("pipeline_elapsed", 0)
-            st.markdown(f"🟢 Complete ({elapsed:.1f}s)")
+            st.markdown(f"✅ Complete ({elapsed:.1f}s)")
+            st.progress(1.0, text="6 of 6 steps")
         else:
             step = st.session_state.workflow_step
-            st.markdown(f"🟠 Step {step} of 6")
+            progress_pct = step / 6.0
+            st.markdown(f"⏳ Running")
+            st.progress(progress_pct, text=f"{step} of 6 steps")
 
         # Step list
         step_names = [
@@ -132,16 +135,13 @@ def main():
         "4 Agents + 2 Scripts | RHEL 8 STIG V2R7"
     )
 
-    tab_labels = [":outbox_tray: Upload", ":hourglass_flowing_sand: Progress", ":bar_chart: Results"]
+    tab_labels = [":rocket: Workflow", ":bar_chart: Results"]
     tabs = st.tabs(tab_labels)
 
     with tabs[0]:
-        render_upload_page()
+        render_workflow_page()
 
     with tabs[1]:
-        render_progress()
-
-    with tabs[2]:
         render_results()
 
 

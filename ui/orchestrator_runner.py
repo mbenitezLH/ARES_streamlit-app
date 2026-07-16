@@ -39,8 +39,7 @@ from genesis_integration.agent_client import (
     GenesisAgentError,
     AGENT_IDS,
 )
-from mcp_server.parsers.ckl_parser import CKLParser
-from mcp_server.parsers.csv_parser import CSVParser
+# Parsers removed - using production MCP workflow only (no local fallback)
 from ui.mock_data import (
     MOCK_GAP_COVERAGE_OUTPUT,
     MOCK_DETERMINATION_OUTPUT,
@@ -54,6 +53,12 @@ MCP_SERVER_URL = os.environ.get(
     'MCP_SERVER_URL',
     'https://ares-stig-parser-eo-intern-challenge-mcp.apps.pcell.ai.us.lmco.com'
 )
+
+# SSL Configuration (for Genesis API)
+SSL_CERT_FILE = os.environ.get('SSL_CERT_FILE', '')
+if SSL_CERT_FILE:
+    os.environ['REQUESTS_CA_BUNDLE'] = SSL_CERT_FILE
+    os.environ['CURL_CA_BUNDLE'] = SSL_CERT_FILE
 
 # MCP tools each agent is allowed to call autonomously
 AGENT_TOOLS = {
@@ -119,6 +124,9 @@ STEP_DEFINITIONS = [
 def run_pipeline(use_mock: bool = True) -> Dict[str, Any]:
     """
     Run the full ARES pipeline, updating session state at each step.
+    
+    DEPRECATED: Use execute_next_step() instead for real-time progress.
+    This function runs all steps at once and doesn't show intermediate progress.
 
     Args:
         use_mock: If True, use mock data for agent steps. If False, call Genesis API.
@@ -194,33 +202,121 @@ def run_pipeline(use_mock: bool = True) -> Dict[str, Any]:
     return results["reporting"]
 
 
-def _parse_files_locally(
-    tool1_name: str, tool1_content: str, tool2_name: str, tool2_content: str
-) -> Dict[str, Any]:
-    """Parse scan files locally using MCP parsers (same code as the MCP server)."""
-    def _parse_one(filename: str, content: str) -> List[Dict]:
-        if not content.strip():
-            return []
-        if filename.lower().endswith(".ckl"):
-            parser = CKLParser()
-        elif filename.lower().endswith(".csv"):
-            parser = CSVParser()
+def execute_next_step(use_mock: bool = True) -> bool:
+    """
+    Execute the NEXT step in the pipeline based on current workflow_step.
+    Returns True if more steps remain, False if workflow is complete.
+    
+    This allows the UI to show progress after each step.
+    
+    Args:
+        use_mock: If True, use mock data for agent steps. If False, call Genesis API.
+        
+    Returns:
+        True if there are more steps to execute, False if complete
+    """
+    current_step = st.session_state.workflow_step
+    logger.info(f"Executing step {current_step}...")
+    
+    # Initialize step timing on first run
+    if "step_durations" not in st.session_state:
+        st.session_state.step_durations = {}
+    if "pipeline_start_time" not in st.session_state:
+        st.session_state.pipeline_start_time = time.time()
+    
+    step_start = time.time()
+    
+    try:
+        if current_step == 0:
+            # Step 0: Parser Agent (ALWAYS PRODUCTION - NO MOCK DATA)
+            logger.info("Running Parser Agent (PRODUCTION MODE ONLY)...")
+            result = _run_parser(use_mock=False)  # Force production mode
+            st.session_state.parser_output = result
+            st.session_state.step_durations["parser_output"] = time.time() - step_start
+            st.session_state.workflow_step = 1
+            logger.info(f"Parser complete: {len(result.get('tool1_findings', []))} + {len(result.get('tool2_findings', []))} findings")
+            
+        elif current_step == 1:
+            # Step 1: Gap Identifier (ALWAYS PRODUCTION - NO MOCK DATA)
+            logger.info("Running Gap Identifier (PRODUCTION MODE ONLY)...")
+            result = _run_gap_identifier(st.session_state.parser_output)
+            st.session_state.identified_gaps = result
+            st.session_state.step_durations["identified_gaps"] = time.time() - step_start
+            st.session_state.workflow_step = 2
+            logger.info(f"Gap Identifier complete: {len(result)} gaps found")
+            
+        elif current_step == 2:
+            # Step 2: Gap Coverage Agent
+            logger.info("Running Gap Coverage Agent...")
+            result = _run_gap_coverage(st.session_state.identified_gaps, use_mock)
+            st.session_state.gap_coverage_results = result
+            st.session_state.step_durations["gap_coverage_results"] = time.time() - step_start
+            st.session_state.workflow_step = 3
+            logger.info(f"Gap Coverage complete: {len(result)} gaps validated")
+            
+        elif current_step == 3:
+            # Step 3: Comparison Script
+            logger.info("Running Comparison Script...")
+            result = _run_comparison(st.session_state.parser_output, st.session_state.gap_coverage_results)
+            st.session_state.comparison_output = result
+            st.session_state.step_durations["comparison_output"] = time.time() - step_start
+            st.session_state.workflow_step = 4
+            agreements = len(result.get("agreements", []))
+            disagreements = len(result.get("disagreements", []))
+            logger.info(f"Comparison complete: {agreements} agreements, {disagreements} disagreements")
+            
+        elif current_step == 4:
+            # Step 4: Determination Agent
+            logger.info("Running Determination Agent...")
+            result = _run_determination(st.session_state.comparison_output, use_mock)
+            st.session_state.determination_output = result
+            st.session_state.step_durations["determination_output"] = time.time() - step_start
+            st.session_state.workflow_step = 5
+            logger.info(f"Determination complete: {len(result)} disagreements resolved")
+            
+        elif current_step == 5:
+            # Step 5: Reporting Agent
+            logger.info("Running Reporting Agent...")
+            all_results = {
+                "parser": st.session_state.parser_output,
+                "gap_identifier": st.session_state.identified_gaps,
+                "gap_coverage": st.session_state.gap_coverage_results,
+                "comparison": st.session_state.comparison_output,
+                "determination": st.session_state.determination_output,
+            }
+            result = _run_reporting(all_results, use_mock)
+            st.session_state.final_report = result
+            st.session_state.review_queue = result.get("review_queue", [])
+            st.session_state.step_durations["final_report"] = time.time() - step_start
+            st.session_state.workflow_step = 6
+            st.session_state.workflow_complete = True
+            st.session_state.pipeline_elapsed = time.time() - st.session_state.pipeline_start_time
+            logger.info("Reporting complete: Workflow finished!")
+            return False  # No more steps
+            
         else:
-            raise ValueError(f"Unsupported file format: {filename} (expected .ckl or .csv)")
-        findings = parser.parse_content(content)
-        results = []
-        for f in findings:
-            d = f.dict()
-            # Downstream scripts (gap_identifier, comparison) use vuln_id as primary key
-            if "vuln_id" not in d:
-                d["vuln_id"] = d["rule_id"]
-            results.append(d)
-        return results
+            logger.warning(f"Invalid step number: {current_step}")
+            return False
+            
+    except Exception as e:
+        logger.error(f"Pipeline failed at step {current_step}: {type(e).__name__}: {e}", exc_info=True)
+        st.session_state.pipeline_error = {
+            "step": current_step,
+            "step_name": STEP_DEFINITIONS[current_step]["name"],
+            "error": str(e),
+            "type": type(e).__name__,
+        }
+        st.session_state.workflow_started = False
+        raise  # Re-raise so UI can catch and display
+    
+    # More steps remain
+    return True
 
-    return {
-        "tool1_findings": _parse_one(tool1_name, tool1_content),
-        "tool2_findings": _parse_one(tool2_name, tool2_content),
-    }
+
+# LOCAL PARSING FALLBACK REMOVED
+# Parser Agent must work via production MCP workflow:
+# Upload to MCP → Genesis Agent → MCP parse tools → Download parsed files
+# No local fallback allowed for production validation.
 
 
 def _run_parser(use_mock: bool) -> Dict[str, Any]:
@@ -242,19 +338,26 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         logger.info("Parser: using existing parser_output from session state")
         return existing
 
+    # Helper to add status message to UI
+    def add_status(msg: str, level: str = "info"):
+        """Add status message to session state for UI display."""
+        if "all_step_logs" not in st.session_state:
+            st.session_state.all_step_logs = {}
+        if "parser_output" not in st.session_state.all_step_logs:
+            st.session_state.all_step_logs["parser_output"] = []
+        st.session_state.all_step_logs["parser_output"].append({"level": level, "message": msg})
+        logger.info(msg)
+    
+    # PRODUCTION MODE ONLY - NO MOCK DATA FOR PARSER
     if use_mock:
-        # Demo mode: Load pre-canned sample data
-        sample_path = PROJECT_ROOT / "mcp_server" / "example_parser_output.json"
-        if not sample_path.exists():
-            raise FileNotFoundError(
-                f"Sample parser output not found at {sample_path}. "
-                "Ensure mcp_server/example_parser_output.json exists."
-            )
-        with open(sample_path) as f:
-            return json.load(f)
+        raise ValueError(
+            "Parser Agent does not support mock mode. "
+            "Production workflow is required: MCP upload → Genesis Agent → MCP parse → Download."
+        )
     else:
         # Production mode: Full MCP workflow
-        logger.info("Parser: Starting production MCP workflow")
+        add_status("PARSER AGENT STATUS LOGS", "header")
+        add_status("📌 Data Source: REAL production data from uploaded files (not mock)", "info")
         uploaded = st.session_state.get("uploaded_files", {})
         
         if not uploaded or not uploaded.get("tool1_bytes") or not uploaded.get("tool2_bytes"):
@@ -265,8 +368,15 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         tool1_bytes = uploaded["tool1_bytes"]
         tool2_bytes = uploaded["tool2_bytes"]
         
+        add_status(f"\n📁 Input Files", "info")
+        add_status(f"• Tool 1: {tool1_name} ({len(tool1_bytes):,} bytes)", "info")
+        add_status(f"• Tool 2: {tool2_name} ({len(tool2_bytes):,} bytes)", "info")
+        
         # Step 1: Upload both files to MCP server
-        logger.info(f"Uploading {tool1_name} to MCP server...")
+        add_status(f"\n📤 STEP 1/5: Uploading files to MCP server", "header")
+        add_status(f"MCP Server: {MCP_SERVER_URL}", "info")
+        
+        add_status(f"Uploading Tool 1: {tool1_name}...", "info")
         files1 = {'file': (tool1_name, tool1_bytes)}
         upload1_response = requests.post(
             f"{MCP_SERVER_URL}/api/upload",
@@ -276,9 +386,9 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         )
         upload1_response.raise_for_status()
         upload1 = upload1_response.json()
-        logger.info(f"Tool1 uploaded: {upload1['path']}")
+        add_status(f"Tool 1 uploaded → {upload1['path']}", "success")
         
-        logger.info(f"Uploading {tool2_name} to MCP server...")
+        add_status(f"Uploading Tool 2: {tool2_name}...", "info")
         files2 = {'file': (tool2_name, tool2_bytes)}
         upload2_response = requests.post(
             f"{MCP_SERVER_URL}/api/upload",
@@ -288,9 +398,9 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         )
         upload2_response.raise_for_status()
         upload2 = upload2_response.json()
-        logger.info(f"Tool2 uploaded: {upload2['path']}")
+        add_status(f"Tool 2 uploaded → {upload2['path']}", "success")
         
-        # Step 2: Call Genesis Parser Agent with file paths
+        # Step 2: Call Genesis Parser Agent (TWO SEPARATE CALLS - one per file)
         client = _get_client()
         agent_id = AGENT_IDS["parser"]
         if not agent_id:
@@ -299,50 +409,112 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
                 "Set it in .env or environment variables."
             )
         
-        # Prepare prompt for Genesis Parser Agent
-        prompt = json.dumps({
-            "action": "parse_scan_files",
-            "mcp_server_url": MCP_SERVER_URL,
-            "tool1_filepath": upload1['path'],
-            "tool2_filepath": upload2['path'],
-            "tool1_filename": tool1_name,
-            "tool2_filename": tool2_name,
-        }, indent=2)
+        # CALL 1: Parse first file (Tool 1)
+        add_status(f"\n📝 STEP 2/5: Calling Genesis Parser Agent (File 1)", "header")
+        add_status(f"Agent ID: {agent_id}", "info")
+        add_status(f"File: {tool1_name} → {upload1['path']}", "info")
         
-        logger.info("Calling Genesis Parser Agent...")
+        # Determine which tool to use based on file extension
+        file_ext1 = Path(tool1_name).suffix.lower()
+        tool_name1 = "parse_ckl" if file_ext1 == ".ckl" else "parse_csv"
+        # Create explicit prompt with tool name for clarity
+        prompt1 = f"Use {tool_name1} to parse {upload1['path']}"
+        add_status(f"Tool: {tool_name1}", "info")
+        
+        # CKL files take longer to parse, use 180s timeout
+        timeout1 = 180 if file_ext1 == ".ckl" else 120
+        
         try:
-            # Call agent with auto-approve for parse tools
-            agent_response = client.call_agent(
+            add_status(f"Calling agent... (timeout: {timeout1}s)", "info")
+            agent_response1 = client.call_agent(
                 agent_id=agent_id,
-                prompt=prompt,
+                prompt=prompt1,
                 auto_approve_tools=AGENT_TOOLS["parser"],
-                timeout=120
+                timeout=timeout1
             )
-            logger.info(f"Parser Agent response: {agent_response[:200]}...")
+            add_status(f"Tool 1 parsing complete", "success")
             
-            # Try to parse as JSON (agent should return metadata with filenames)
-            try:
-                metadata = json.loads(agent_response)
-            except json.JSONDecodeError:
-                # If agent returns text, extract filenames from upload response
-                logger.warning("Agent response is not JSON, using fallback filenames")
-                metadata = {
-                    "tool1_output_filename": Path(upload1['path']).stem + "_parsed.json",
-                    "tool2_output_filename": Path(upload2['path']).stem + "_parsed.json",
-                }
+            # Extract output filename from response
+            tool1_output_filename = Path(upload1['path']).stem + "_parsed.json"
+            
+            # Add LLM response
+            add_status(f"\nAgent Response:", "info")
+            add_status(f"{agent_response1}", "info")
+            
+            # Add download link
+            download_url1 = f"{MCP_SERVER_URL}/api/files/{tool1_output_filename}"
+            add_status(f"\nDownload: {download_url1}", "info")
+            
         except Exception as e:
-            logger.error(f"Parser Agent call failed: {e}")
-            # Fallback: Parse files locally
-            logger.warning("Falling back to local parsing...")
-            tool1_content = tool1_bytes.decode("utf-8", errors="replace")
-            tool2_content = tool2_bytes.decode("utf-8", errors="replace")
-            return _parse_files_locally(tool1_name, tool1_content, tool2_name, tool2_content)
+            logger.error(f"Parser Agent (Tool 1) failed: {e}", exc_info=True)
+            raise RuntimeError(
+                f"Parser Agent failed on Tool 1 ({tool1_name}): {str(e)}\n\n"
+                f"Production workflow requires:\n"
+                f"1. MCP server accessible at {MCP_SERVER_URL}\n"
+                f"2. Genesis API accessible with valid token\n"
+                f"3. Parser Agent ID configured: {agent_id}\n\n"
+                f"Check your .env configuration and network connectivity."
+            ) from e
+        
+        # CALL 2: Parse second file (Tool 2)
+        add_status(f"\n📝 STEP 3/5: Calling Genesis Parser Agent (File 2)", "header")
+        add_status(f"Agent ID: {agent_id}", "info")
+        add_status(f"File: {tool2_name} → {upload2['path']}", "info")
+        
+        # Determine which tool to use based on file extension
+        file_ext2 = Path(tool2_name).suffix.lower()
+        tool_name2 = "parse_ckl" if file_ext2 == ".ckl" else "parse_csv"
+        # Create explicit prompt with tool name for clarity
+        prompt2 = f"Use {tool_name2} to parse {upload2['path']}"
+        add_status(f"Tool: {tool_name2}", "info")
+        
+        # CKL files take longer to parse, use 180s timeout
+        timeout2 = 180 if file_ext2 == ".ckl" else 120
+        
+        try:
+            add_status(f"Calling agent... (timeout: {timeout2}s)", "info")
+            agent_response2 = client.call_agent(
+                agent_id=agent_id,
+                prompt=prompt2,
+                auto_approve_tools=AGENT_TOOLS["parser"],
+                timeout=timeout2
+            )
+            add_status(f"Tool 2 parsing complete", "success")
+            
+            # Extract output filename from response
+            tool2_output_filename = Path(upload2['path']).stem + "_parsed.json"
+            
+            # Add LLM response
+            add_status(f"\nAgent Response:", "info")
+            add_status(f"{agent_response2}", "info")
+            
+            # Add download link
+            download_url2 = f"{MCP_SERVER_URL}/api/files/{tool2_output_filename}"
+            add_status(f"\nDownload: {download_url2}", "info")
+            
+            # Store both output filenames for download
+            metadata = {
+                "tool1_output_filename": tool1_output_filename,
+                "tool2_output_filename": tool2_output_filename,
+            }
+        except Exception as e:
+            logger.error(f"Parser Agent call failed: {e}", exc_info=True)
+            # NO FALLBACK - Production mode must work
+            raise RuntimeError(
+                f"Parser Agent failed: {str(e)}\n\n"
+                f"Production workflow requires:\n"
+                f"1. MCP server accessible at {MCP_SERVER_URL}\n"
+                f"2. Genesis API accessible with valid token\n"
+                f"3. Parser Agent ID configured: {agent_id}\n\n"
+                f"Check your .env configuration and network connectivity."
+            ) from e
         
         # Step 3: Download parsed files from MCP server
+        add_status(f"\n⬇️  STEP 4/5: Downloading parsed files from MCP server", "header")
         parsed1_filename = metadata.get('tool1_output_filename', Path(upload1['path']).stem + "_parsed.json")
         parsed2_filename = metadata.get('tool2_output_filename', Path(upload2['path']).stem + "_parsed.json")
         
-        logger.info(f"Downloading parsed file: {parsed1_filename}")
+        add_status(f"Downloading: {parsed1_filename}", "info")
         parsed1_response = requests.get(
             f"{MCP_SERVER_URL}/api/files/{parsed1_filename}",
             verify=False,
@@ -350,8 +522,9 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         )
         parsed1_response.raise_for_status()
         parsed1_data = parsed1_response.json()
+        add_status(f"Tool 1 downloaded ({len(parsed1_response.content):,} bytes)", "success")
         
-        logger.info(f"Downloading parsed file: {parsed2_filename}")
+        add_status(f"Downloading: {parsed2_filename}", "info")
         parsed2_response = requests.get(
             f"{MCP_SERVER_URL}/api/files/{parsed2_filename}",
             verify=False,
@@ -359,12 +532,17 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
         )
         parsed2_response.raise_for_status()
         parsed2_data = parsed2_response.json()
+        add_status(f"Tool 2 downloaded ({len(parsed2_response.content):,} bytes)", "success")
         
         # Step 4: Extract findings and return in expected format
+        add_status(f"\n📊 STEP 5/5: Extracting findings from downloaded files", "header")
         tool1_findings = parsed1_data.get('findings', [])
         tool2_findings = parsed2_data.get('findings', [])
         
-        logger.info(f"Parser complete: Tool1={len(tool1_findings)} findings, Tool2={len(tool2_findings)} findings")
+        add_status(f"Tool 1: {len(tool1_findings)} findings extracted", "success")
+        add_status(f"Tool 2: {len(tool2_findings)} findings extracted", "success")
+        
+        add_status(f"\nParser Agent complete!", "success")
         
         return {
             "tool1_findings": tool1_findings,
@@ -383,9 +561,71 @@ def _run_parser(use_mock: bool) -> Dict[str, Any]:
 
 def _run_gap_identifier(parser_output: Dict[str, Any]) -> List[Dict]:
     """Run Gap Identifier script (always local, deterministic)."""
+    # Helper to add status message to UI
+    def add_status(msg: str, level: str = "info"):
+        """Add status message to session state for UI display."""
+        if "all_step_logs" not in st.session_state:
+            st.session_state.all_step_logs = {}
+        if "identified_gaps" not in st.session_state.all_step_logs:
+            st.session_state.all_step_logs["identified_gaps"] = []
+        st.session_state.all_step_logs["identified_gaps"].append({"level": level, "message": msg})
+        logger.info(msg)
+    
+    add_status("GAP IDENTIFIER STATUS LOGS", "header")
     tool1 = parser_output.get("tool1_findings", [])
     tool2 = parser_output.get("tool2_findings", [])
-    return identify_gaps(tool1, tool2)
+    
+    # Get metadata for file names
+    metadata = parser_output.get("metadata", {})
+    tool1_name = metadata.get("source_tools", {}).get("tool1", {}).get("file", "Tool 1")
+    tool2_name = metadata.get("source_tools", {}).get("tool2", {}).get("file", "Tool 2")
+    
+    # Run gap detection (no status message needed)
+    gaps = identify_gaps(tool1, tool2)
+    
+    tool1_only = len([g for g in gaps if g.get('reviewed_by') == 'tool1_only'])
+    tool2_only = len([g for g in gaps if g.get('reviewed_by') == 'tool2_only'])
+    neither = len([g for g in gaps if g.get('reviewed_by') == 'neither'])
+    
+    # Detailed analysis per file (moved from Parser Agent)
+    add_status(f"\n📊 Detailed Analysis", "header")
+    
+    # Tool 1 status breakdown
+    tool1_not_reviewed = len([f for f in tool1 if f.get('status') == 'Not_Reviewed'])
+    tool1_open = len([f for f in tool1 if f.get('status') == 'Open'])
+    tool1_not_finding = len([f for f in tool1 if f.get('status') == 'NotAFinding'])
+    tool1_not_applicable = len([f for f in tool1 if f.get('status') == 'Not_Applicable'])
+    
+    add_status(f"\n📄 {tool1_name}", "info")
+    add_status(f"• Total rules: {len(tool1)}", "info")
+    add_status(f"• Not Reviewed: {tool1_not_reviewed}", "info")
+    add_status(f"• Open (failures): {tool1_open}", "info")
+    add_status(f"• NotAFinding (passes): {tool1_not_finding}", "info")
+    add_status(f"• Not Applicable: {tool1_not_applicable}", "info")
+    
+    # Tool 2 status breakdown
+    tool2_not_reviewed = len([f for f in tool2 if f.get('status') == 'Not_Reviewed'])
+    tool2_open = len([f for f in tool2 if f.get('status') == 'Open'])
+    tool2_not_finding = len([f for f in tool2 if f.get('status') == 'NotAFinding'])
+    tool2_not_applicable = len([f for f in tool2 if f.get('status') == 'Not_Applicable'])
+    
+    add_status(f"\n📄 {tool2_name}", "info")
+    add_status(f"• Total rules: {len(tool2)}", "info")
+    add_status(f"• Not Reviewed: {tool2_not_reviewed}", "info")
+    add_status(f"• Open (failures): {tool2_open}", "info")
+    add_status(f"• NotAFinding (passes): {tool2_not_finding}", "info")
+    add_status(f"• Not Applicable: {tool2_not_applicable}", "info")
+    
+    # Gap Analysis
+    add_status(f"\n🔍 Gap Analysis", "header")
+    add_status(f"• Total gaps identified: {len(gaps)}", "success")
+    add_status(f"• Reviewed by Tool 1 only: {tool1_only}", "info")
+    add_status(f"• Reviewed by Tool 2 only: {tool2_only}", "info")
+    add_status(f"• Not reviewed by either tool: {neither}", "info")
+    
+    add_status(f"\nGap Identifier complete!", "success")
+    
+    return gaps
 
 
 def _run_gap_coverage(gaps: List[Dict], use_mock: bool) -> List[Dict]:
