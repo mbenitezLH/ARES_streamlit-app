@@ -29,7 +29,9 @@ import shutil
 
 from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
-# Finding schema used by parsers internally, not needed here
+from .generators.ckl_generator import CKLGenerator
+from .schemas.finding_schema import Finding
+from cli_executor.ares_mcp_tool import ARESCliMcpTool
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -154,6 +156,85 @@ def parse_csv(filepath: str) -> dict:
         }
 
 
+@mcp.tool()
+def generate_ckl(findings: list, metadata: dict, output_dir: str = "/tmp/data/output") -> dict:
+    """
+    Generate STIG Viewer-compatible CKL XML file from reconciled findings.
+    
+    Args:
+        findings: List of reconciled findings with final status, confidence, source
+        metadata: STIG metadata (stig_title, version, release, hostname, etc.)
+        output_dir: Directory to write output CKL (default: /data/output)
+    
+    Returns:
+        dict with: success, filepath, finding_count, ckl_content (if < 1MB)
+    """
+    try:
+        logger.info(f"generate_ckl called with {len(findings)} findings")
+        
+        # Extract asset_info from metadata (generator separates asset from STIG info)
+        asset_info = {}
+        asset_keys = ["host_name", "host_ip", "host_mac", "host_fqdn",
+                      "tech_area", "target_key", "marking"]
+        for key in asset_keys:
+            if key in metadata:
+                asset_info[key] = metadata[key]
+        # Also accept "hostname" as alias for "host_name"
+        if "hostname" in metadata and "host_name" not in asset_info:
+            asset_info["host_name"] = metadata["hostname"]
+        
+        generator = CKLGenerator()
+        filepath = generator.generate_to_file(
+            findings, metadata, asset_info, output_dir
+        )
+        
+        ckl_content = filepath.read_text(encoding="utf-8")
+        logger.info(f"generate_ckl completed: {len(findings)} findings written to {filepath}")
+        
+        result = {
+            "success": True,
+            "filepath": str(filepath),
+            "output_filename": filepath.name,
+            "finding_count": len(findings),
+            "message": f"Generated CKL with {len(findings)} findings",
+        }
+        
+        # Include content in response if under 1MB
+        if len(ckl_content) < 1_000_000:
+            result["ckl_content"] = ckl_content
+        
+        return result
+    except Exception as e:
+        logger.error(f"generate_ckl error: {e}", exc_info=True)
+        return {
+            "success": False,
+            "error": str(e)
+        }
+
+
+@mcp.tool(name="execute_command")
+def execute_command(**kwargs):
+    """
+    FastMCP entry point that forwards the JSON-RPC payload to the
+    ARES CLI-executor wrapper.
+    All kwargs are forwarded unchanged; the wrapper validates the
+    connection config and runs the command.
+    
+    Args:
+        command (str): Shell command to execute on target host
+        rule_id (str): STIG rule identifier for audit logging
+        use_sudo (bool): Whether to use sudo (default: False)
+        strict_mode (bool): Enable strict validation mode (default: False)
+        max_retries (int): Maximum retry attempts (default: 3)
+        host, user, password, key_path, port, timeout: Optional SSH overrides
+    
+    Returns:
+        dict with: status, stdout, stderr, exit_code, execution_time, rule_id
+    """
+    tool = ARESCliMcpTool()
+    return tool.run(**kwargs)
+
+
 # Create REST API for Streamlit file downloads
 rest_api = FastAPI(title="ARES MCP REST API", version="1.3.0")
 
@@ -251,7 +332,7 @@ app = Starlette(
 logger.info("="*60)
 logger.info("ARES MCP Server v1.3.0 Initialized")
 logger.info("="*60)
-logger.info("MCP Tools registered: parse_ckl, parse_csv")
+logger.info("MCP Tools registered: parse_ckl, parse_csv, generate_ckl, execute_command")
 logger.info("Endpoints:")
 logger.info("  - /mcp: MCP protocol (for Genesis agents)")
 logger.info("  - /api/files/{filename}: File serving (for Streamlit)")
