@@ -69,14 +69,14 @@ def render_upload_page():
 
     with col_start:
         start_disabled = not (tool1_file and tool2_file)
-        if st.button("Start Workflow", disabled=start_disabled, type="primary"):
+        if st.button("Run Pipeline", disabled=start_disabled, type="primary"):
             st.session_state.uploaded_files = {
                 "tool1_name": tool1_file.name,
                 "tool1_bytes": tool1_file.getvalue(),
                 "tool2_name": tool2_file.name,
                 "tool2_bytes": tool2_file.getvalue(),
             }
-            _start_workflow()
+            _start_and_run_workflow()
             st.rerun()
 
     with col_sample:
@@ -118,6 +118,15 @@ def _load_sample_data():
                 f"Pipeline error: {st.session_state.pipeline_error['error']}"
             )
             return
+
+
+def _start_and_run_workflow():
+    """Initialize workflow state and immediately run the pipeline."""
+    _start_workflow(skip_parser=False)
+    import os
+    from ui.orchestrator_runner import run_pipeline
+    use_mock = os.environ.get("ARES_USE_MOCK", "true").lower() != "false"
+    run_pipeline(use_mock=use_mock)
 
 
 def _start_workflow(skip_parser=False):
