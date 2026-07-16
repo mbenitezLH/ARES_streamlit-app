@@ -95,17 +95,21 @@ def identify_gaps(tool1_findings: List[Dict], tool2_findings: List[Dict]) -> Lis
         List of gap findings with metadata about which tool reviewed them
         
     Example:
-        >>> tool1 = [{"vuln_id": "V-230221", "status": "Open"}, {"vuln_id": "V-230222", "status": "NotAFinding"}]
-        >>> tool2 = [{"vuln_id": "V-230221", "status": "NotAFinding"}]
+        >>> tool1 = [{"group_id": "V-230221", "status": "Open"}, {"group_id": "V-230222", "status": "NotAFinding"}]
+        >>> tool2 = [{"group_id": "V-230221", "status": "NotAFinding"}]
         >>> gaps = identify_gaps(tool1, tool2)
         >>> print(gaps)
-        [{"vuln_id": "V-230222", "reviewed_by": "tool1_only", "tool1_finding": {...}}]
+        [{"group_id": "V-230222", "reviewed_by": "tool1_only", "tool1_finding": {...}}]
     """
-    tool1_ids: Set[str] = {f['vuln_id'] for f in tool1_findings}
-    tool2_ids: Set[str] = {f['vuln_id'] for f in tool2_findings}
+    # Helper to get ID field (try group_id first, then vuln_id for backward compatibility)
+    def get_id(finding: Dict) -> str:
+        return finding.get('group_id') or finding.get('vuln_id')
     
-    tool1_map = {f['vuln_id']: f for f in tool1_findings}
-    tool2_map = {f['vuln_id']: f for f in tool2_findings}
+    tool1_ids: Set[str] = {get_id(f) for f in tool1_findings if get_id(f)}
+    tool2_ids: Set[str] = {get_id(f) for f in tool2_findings if get_id(f)}
+    
+    tool1_map = {get_id(f): f for f in tool1_findings if get_id(f)}
+    tool2_map = {get_id(f): f for f in tool2_findings if get_id(f)}
     
     gaps = []
     
@@ -182,8 +186,12 @@ def categorize_findings(tool1_findings: List[Dict], tool2_findings: List[Dict], 
     Returns:
         Summary statistics about gaps and coverage
     """
-    tool1_ids = {f['vuln_id'] for f in tool1_findings}
-    tool2_ids = {f['vuln_id'] for f in tool2_findings}
+    # Helper to get ID field (try group_id first, then vuln_id for backward compatibility)
+    def get_id(finding: Dict) -> str:
+        return finding.get('group_id') or finding.get('vuln_id')
+    
+    tool1_ids = {get_id(f) for f in tool1_findings if get_id(f)}
+    tool2_ids = {get_id(f) for f in tool2_findings if get_id(f)}
     
     total_rules = len(tool1_ids | tool2_ids)  # Union of all reviewed rules
     both_reviewed = len(tool1_ids & tool2_ids)  # Intersection

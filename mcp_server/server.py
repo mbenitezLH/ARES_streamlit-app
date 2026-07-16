@@ -31,6 +31,7 @@ from .parsers.ckl_parser import CKLParser
 from .parsers.csv_parser import CSVParser
 from .generators.ckl_generator import CKLGenerator
 from .schemas.finding_schema import Finding
+from cli_executor.ares_mcp_tool import ARESCliMcpTool
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -42,14 +43,13 @@ mcp = FastMCP("ares-mcp-server")
 
 # Register MCP Tools using @mcp.tool() decorator
 @mcp.tool()
-def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
+def parse_ckl(filepath: str) -> dict:
     """
     Parse CKL (Checklist XML) file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CKL (XML) file
-        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
         dict with metadata: success, output_filename, count, message
@@ -63,6 +63,7 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
         # Generate output filename
         input_filename = Path(filepath).stem
         output_filename = f"{input_filename}_parsed.json"
+        output_dir = "/tmp/data/output"  # Fixed output directory
         output_path = Path(output_dir) / output_filename
         
         # Ensure output directory exists
@@ -74,7 +75,7 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
             "parsed_at": datetime.now().isoformat(),
             "parser_version": "1.3.0",
             "count": len(findings),
-            "findings": [f.dict() for f in findings]
+            "findings": [f.model_dump() for f in findings]
         }
         
         with open(output_path, 'w') as f:
@@ -99,14 +100,13 @@ def parse_ckl(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
 
 
 @mcp.tool()
-def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
+def parse_csv(filepath: str) -> dict:
     """
     Parse CSV file and write to JSON file.
     Returns metadata only (not full findings) to avoid LLM truncation.
     
     Args:
         filepath: Absolute path to CSV file
-        output_dir: Directory to write output JSON (default: /data/output)
         
     Returns:
         dict with metadata: success, output_filename, count, message
@@ -120,6 +120,7 @@ def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
         # Generate output filename
         input_filename = Path(filepath).stem
         output_filename = f"{input_filename}_parsed.json"
+        output_dir = "/tmp/data/output"  # Fixed output directory
         output_path = Path(output_dir) / output_filename
         
         # Ensure output directory exists
@@ -131,7 +132,7 @@ def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
             "parsed_at": datetime.now().isoformat(),
             "parser_version": "1.3.0",
             "count": len(findings),
-            "findings": [f.dict() for f in findings]
+            "findings": [f.model_dump() for f in findings]
         }
         
         with open(output_path, 'w') as f:
@@ -159,18 +160,18 @@ def parse_csv(filepath: str, output_dir: str = "/tmp/data/output") -> dict:
 def generate_ckl(findings: list, metadata: dict, output_dir: str = "/tmp/data/output") -> dict:
     """
     Generate STIG Viewer-compatible CKL XML file from reconciled findings.
-
+    
     Args:
         findings: List of reconciled findings with final status, confidence, source
         metadata: STIG metadata (stig_title, version, release, hostname, etc.)
         output_dir: Directory to write output CKL (default: /data/output)
-
+    
     Returns:
         dict with: success, filepath, finding_count, ckl_content (if < 1MB)
     """
     try:
         logger.info(f"generate_ckl called with {len(findings)} findings")
-
+        
         # Extract asset_info from metadata (generator separates asset from STIG info)
         asset_info = {}
         asset_keys = ["host_name", "host_ip", "host_mac", "host_fqdn",
@@ -181,15 +182,15 @@ def generate_ckl(findings: list, metadata: dict, output_dir: str = "/tmp/data/ou
         # Also accept "hostname" as alias for "host_name"
         if "hostname" in metadata and "host_name" not in asset_info:
             asset_info["host_name"] = metadata["hostname"]
-
+        
         generator = CKLGenerator()
         filepath = generator.generate_to_file(
             findings, metadata, asset_info, output_dir
         )
-
+        
         ckl_content = filepath.read_text(encoding="utf-8")
         logger.info(f"generate_ckl completed: {len(findings)} findings written to {filepath}")
-
+        
         result = {
             "success": True,
             "filepath": str(filepath),
@@ -197,11 +198,11 @@ def generate_ckl(findings: list, metadata: dict, output_dir: str = "/tmp/data/ou
             "finding_count": len(findings),
             "message": f"Generated CKL with {len(findings)} findings",
         }
-
+        
         # Include content in response if under 1MB
         if len(ckl_content) < 1_000_000:
             result["ckl_content"] = ckl_content
-
+        
         return result
     except Exception as e:
         logger.error(f"generate_ckl error: {e}", exc_info=True)
@@ -209,6 +210,30 @@ def generate_ckl(findings: list, metadata: dict, output_dir: str = "/tmp/data/ou
             "success": False,
             "error": str(e)
         }
+
+
+@mcp.tool(name="execute_command")
+def execute_command(**kwargs):
+    """
+    FastMCP entry point that forwards the JSON-RPC payload to the
+    ARES CLI-executor wrapper.
+    All kwargs are forwarded unchanged; the wrapper validates the
+    connection config and runs the command.
+    
+    Args:
+        command (str): Shell command to execute on target host
+        rule_id (str): STIG rule identifier for audit logging
+        use_sudo (bool): Whether to use sudo (default: False)
+        strict_mode (bool): Enable strict validation mode (default: False)
+        max_retries (int): Maximum retry attempts (default: 3)
+        host, user, password, key_path, port, timeout: Optional SSH overrides
+    
+    Returns:
+        dict with: status, stdout, stderr, exit_code, execution_time, rule_id
+    """
+    tool = ARESCliMcpTool()
+    return tool.run(**kwargs)
+
 
 
 # Create REST API for Streamlit file downloads
@@ -308,7 +333,7 @@ app = Starlette(
 logger.info("="*60)
 logger.info("ARES MCP Server v1.3.0 Initialized")
 logger.info("="*60)
-logger.info("MCP Tools registered: parse_ckl, parse_csv, generate_ckl")
+logger.info("MCP Tools registered: parse_ckl, parse_csv, generate_ckl, execute_command")
 logger.info("Endpoints:")
 logger.info("  - /mcp: MCP protocol (for Genesis agents)")
 logger.info("  - /api/files/{filename}: File serving (for Streamlit)")
