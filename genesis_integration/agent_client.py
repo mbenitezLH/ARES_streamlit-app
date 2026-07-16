@@ -12,6 +12,8 @@ Docs: https://factory.ai.us.lmco.com/docs/genesis/agent-catalog
 import json
 import logging
 import os
+import signal
+import threading
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -22,14 +24,14 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger(__name__)
 
-GENESIS_API_BASE = os.environ.get(
+GENESIS_API_BASE = (os.environ.get(
     "GENESIS_API_URL",
     os.environ.get("GENESIS_API_BASE", "https://api.ai.us.lmco.com"),
-)
-GENESIS_TOKEN = os.environ.get(
+) or "").strip()
+GENESIS_TOKEN = (os.environ.get(
     "GENESIS_API_TOKEN", os.environ.get("GENESIS_TOKEN", "")
-)
-GENESIS_ORG = os.environ.get("GENESIS_ORG", "")
+) or "").strip()
+GENESIS_ORG = (os.environ.get("GENESIS_ORG", "") or "").strip()
 
 # SSL cert bundle for corporate environments (LM internal CA)
 SSL_CERT_FILE = os.environ.get(
@@ -39,23 +41,16 @@ SSL_CERT_FILE = os.environ.get(
 
 # Agent IDs from the Genesis Panel (Discover > Agent Catalog or Build > Agents)
 # Supports both ARES_*_AGENT_ID and shorter *_AGENT_ID env var names
+def _get_env(primary: str, fallback: str, default: str = "") -> str:
+    """Get env var, stripping whitespace/carriage returns."""
+    return (os.environ.get(primary) or os.environ.get(fallback) or default).strip()
+
+
 AGENT_IDS = {
-    "parser": os.environ.get(
-        "ARES_PARSER_AGENT_ID",
-        os.environ.get("PARSER_AGENT_ID", "d708cb3a-b2a9-49ae-a147-ebe8ad7af173"),
-    ),
-    "gap_coverage": os.environ.get(
-        "ARES_GAP_COVERAGE_AGENT_ID",
-        os.environ.get("GAP_COVERAGE_AGENT_ID", ""),
-    ),
-    "determination": os.environ.get(
-        "ARES_DETERMINATION_AGENT_ID",
-        os.environ.get("DETERMINATION_AGENT_ID", ""),
-    ),
-    "reporting": os.environ.get(
-        "ARES_REPORTING_AGENT_ID",
-        os.environ.get("REPORTING_AGENT_ID", ""),
-    ),
+    "parser": _get_env("ARES_PARSER_AGENT_ID", "PARSER_AGENT_ID", "d708cb3a-b2a9-49ae-a147-ebe8ad7af173"),
+    "gap_coverage": _get_env("ARES_GAP_COVERAGE_AGENT_ID", "GAP_COVERAGE_AGENT_ID"),
+    "determination": _get_env("ARES_DETERMINATION_AGENT_ID", "DETERMINATION_AGENT_ID"),
+    "reporting": _get_env("ARES_REPORTING_AGENT_ID", "REPORTING_AGENT_ID"),
 }
 
 
@@ -152,13 +147,36 @@ class GenesisAgentClient:
         logger.info(f"Calling agent {agent_id} at {url}")
         logger.debug(f"Prompt length: {len(prompt)} chars")
 
-        resp = requests.post(
-            url,
-            headers=self._headers(),
-            json=body,
-            timeout=timeout,
-            verify=self.verify,
-        )
+        # Use a thread to enforce a hard wall-clock timeout
+        result_holder = {}
+
+        def _do_request():
+            try:
+                r = requests.post(
+                    url,
+                    headers=self._headers(),
+                    json=body,
+                    timeout=(10, timeout),
+                    verify=self.verify,
+                )
+                result_holder["response"] = r
+            except Exception as exc:
+                result_holder["error"] = exc
+
+        thread = threading.Thread(target=_do_request, daemon=True)
+        thread.start()
+        thread.join(timeout=timeout + 5)
+
+        if thread.is_alive():
+            raise GenesisAgentError(
+                f"Agent call timed out after {timeout}s (wall-clock). "
+                "The agent may be trying to call MCP tools that are unreachable."
+            )
+
+        if "error" in result_holder:
+            raise GenesisAgentError(f"Agent call failed: {result_holder['error']}")
+
+        resp = result_holder["response"]
 
         if resp.status_code != 200:
             raise GenesisAgentError(

@@ -21,18 +21,18 @@ class CSVParser(BaseParser):
     # Common column name variations
     # NOTE: Order matters! Earlier in list = higher priority
     # GROUP_ID is the primary identifier (V-230221 format)
-    GROUP_ID_COLS = ["Group ID", "Vuln ID", "Vuln_Num"]
-    RULE_ID_COLS = ["Rule ID", "SRG ID"]
-    STIG_ID_COLS = ["STIG ID"]
+    GROUP_ID_COLS = ["Group ID", "Vuln ID", "Vuln_ID", "Vuln_Num", "Group_ID"]
+    RULE_ID_COLS = ["Rule ID", "Rule_ID", "SRG ID"]
+    STIG_ID_COLS = ["STIG ID", "STIG_ID", "STIG_Title"]
     SEVERITY_COLS = ["Severity", "Cat", "Category"]
     CLASSIFICATION_COLS = ["Classification", "Class"]
-    TITLE_COLS = ["Rule Title", "Title", "Description"]
+    TITLE_COLS = ["Rule Title", "Rule_Title", "Title", "Description"]
     DISCUSSION_COLS = ["Discussion", "Vuln_Discuss", "Vulnerability Discussion"]
     CHECK_TEXT_COLS = ["Check Content", "Check Text", "Check_Content"]
     FIX_TEXT_COLS = ["Fix Text", "Fix_Text", "Mitigation"]
     CCI_COLS = ["CCIs", "CCI", "CCI_REF", "IA Controls"]
     STATUS_COLS = ["Status", "Result", "Finding Status"]
-    DETAILS_COLS = ["Finding Details", "Details", "Evidence"]
+    DETAILS_COLS = ["Finding Details", "Finding_Details", "Details", "Evidence"]
     COMMENTS_COLS = ["Comments", "Comment"]
     
     def parse(self, filepath: str) -> List[Finding]:
